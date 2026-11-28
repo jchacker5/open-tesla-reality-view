@@ -90,7 +90,8 @@ levers: `recon --color-norm` (match every camera's colour to the front camera), 
 (Depth Anything V2 points plus a road ribbon; needs `uv sync --extra quality`), and
 `otrv setup-brush --from-source` (builds Brush's main branch, with its needle-splat fix and mip
 filter, if you have Rust's cargo). Every flag, its default and the order to A/B them are in
-[docs/HILL_CLIMB.md](docs/HILL_CLIMB.md). `recon` also bakes `viewer/collision.json` (ground height
+[docs/HILL_CLIMB.md](docs/HILL_CLIMB.md), and what we tried that didn't work, with
+side-by-sides, is in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). `recon` also bakes `viewer/collision.json` (ground height
 and distance-to-wall grids) for the viewer's drive mode; `otrv collision drive1` re-bakes it.
 
 Every command has `--help` with defaults, units and time costs. `ingest`, `prep` and `recon` run a

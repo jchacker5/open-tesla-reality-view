@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `docs/EXPERIMENTS.md`: a log of what we tried, failures included, with stills, flip GIFs and the
+  scripts for each entry. `docs/HILL_CLIMB.md` now makes the write-up a step of the loop. The first
+  entry tests LingBot-Map poses in place of COLMAP's, and it is not adopted: the splat is blurrier on
+  the side and back cameras (LPIPS 0.513 against 0.418). The same run found a corrupt dashcam frame
+  that crashes Brush on every retry.
+
 ### Fixed
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the
   viewer modules, car model and `features.json` the same way `otrv view` does.

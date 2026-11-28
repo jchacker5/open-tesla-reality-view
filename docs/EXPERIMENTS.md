@@ -1,0 +1,143 @@
+# Experiments log: what we tried, including what didn't work
+
+[HILL_CLIMB.md](HILL_CLIMB.md) says to log every run, failures included. `work/ledger.jsonl` records
+the numbers, but it stays on your machine and it doesn't say *why* a lever lost. This page does. A
+failed experiment is a result: it tells the next person what not to repeat, and under what conditions
+it might be worth trying again.
+
+## How to write up an experiment
+
+Do this for every lever or tool you A/B, whether it wins or loses:
+
+1. **Run it like any other lever.** Use the same window, a control, `--eval`, and `otrv bench --note`.
+   Compare on the held-out views that both runs have.
+2. **Save the evidence before you clean up `work/`:**
+   - a still grid of real photo, control and candidate on a few held-out views, covering every
+     camera type: front, back, pillar and repeater;
+   - a GIF that flips between them, which shows blur and ghosting better than a still;
+   - any plot that explains the result.
+
+   Put the media in `docs/media/experiments/<name>/`. Keep each GIF under ~3 MB: 800 px wide is enough.
+3. **Commit the scripts you used** to `docs/experiments/<name>/`, so the result can be reproduced. These
+   are one-off tools, not part of `otrv`.
+4. **Add an entry below:**
+   - the question;
+   - the setup;
+   - a results table on the common views;
+   - the media;
+   - the verdict;
+   - why it won or lost;
+   - what would have to change to try again;
+   - anything you found along the way;
+   - your sources.
+
+A lever that wins gets the same write-up, plus a change to the defaults in HILL_CLIMB.md.
+
+## Log
+
+| Date | Experiment | Verdict |
+|---|---|---|
+| 2026-11-28 | [LingBot-Map poses instead of COLMAP](#lingbot-map-poses-instead-of-colmap-2026-11-28) | Not adopted: front camera about even; side and back views blurrier |
+
+---
+
+### LingBot-Map poses instead of COLMAP (2026-11-28)
+
+**Question.** COLMAP placed only 449 of the 720 frames in the 6-camera, 20 s demo window, and on the
+front camera only frames 0 to 74. [LingBot-Map](https://github.com/Robbyant/lingbot-map) is a
+feed-forward streaming 3D reconstruction model: from a plain image sequence it predicts each frame's
+camera pose, intrinsics and depth, and confidence for that depth. Does it give Brush better cameras
+than COLMAP, and so a sharper splat?
+
+**Setup.**
+- Model: LingBot-Map v1 (Apache-2.0) at commit `62234bf`. It ran on Apple MPS, on an M4 with 32 GB, at
+  about 1.8 s per frame, so a 120-frame camera took about 3.6 min. The upstream demo needs CUDA. Our
+  inference script (`docs/experiments/lingbot-map/lb_infer.py`) gets it running on MPS:
+  - casts the 3D RoPE tables from complex128 to complex64;
+  - runs the aggregator in fp16 under autocast;
+  - cuts the KV window from 64 frames to 24 frames, and uses a keyframe interval of 2, so it fits in RAM.
+- Each camera ran as its own monocular stream.
+- Candidate (`lb_poses.py`):
+  - **Kept from COLMAP:** intrinsics, distortion, and the rig (each camera's mounting relative to the
+    front camera).
+  - **Replaced with LingBot-Map:** every frame's rig pose, taken from LingBot-Map's front-camera path.
+    That path was Sim3-aligned to COLMAP's front-camera centres with RANSAC, which found 41
+    of 75 frames consistent (RMSE 0.92% of path length).
+  - **Initial points:** LingBot-Map's confident non-sky front depth (155k points), replacing COLMAP's
+    points.
+  - **Coverage:** all 720 frames get a pose.
+- Training and scoring: both runs used `otrv recon --skip-sfm --eval --steps 30000` and Brush v0.3.0
+  with the same seed. They were scored on the 30 held-out views they share (`ab_views.py`: masked PSNR
+  and LPIPS against the same ground truth).
+- Rejected first attempts:
+  - **Every camera's own LingBot-Map path, combined into a fitted rig.** On the wide side cameras the
+    model estimated a horizontal field of view of about 22°, far narrower than the real lenses, and
+    their paths were unusable.
+  - **A road-plane rig estimate.** It produced asymmetric pillar angles of 76° and -46°, which are
+    physically implausible.
+
+**Results** (same 30 held-out views, 30k steps):
+
+| | COLMAP (control) | LingBot-Map poses |
+|---|---|---|
+| PSNR, higher is better | **19.06 dB** | 17.81 dB |
+| LPIPS, lower is better | **0.418** | 0.513 |
+| Views where it has the lower LPIPS | 27 | 3 (all front camera) |
+| Frames with a pose | 449 / 720 | 720 / 720 |
+
+![Each held-out view flips between the real photo, the COLMAP-posed splat and the LingBot-Map-posed splat, labelled with LPIPS and PSNR. Front views are close; back, pillar and repeater views are much blurrier with LingBot-Map poses](media/experiments/lingbot-map/flip.gif)
+
+![Grid of four held-out views (front, back, left pillar, right repeater). Columns: real photo, COLMAP-posed splat, LingBot-Map-posed splat](media/experiments/lingbot-map/ab-grid.jpg)
+
+Per-view scores: [`per-view-scores.json`](experiments/lingbot-map/per-view-scores.json).
+
+![Top view of the front-camera path. LingBot-Map and COLMAP agree for frames 0 to 40, then the two paths separate](media/experiments/lingbot-map/front-path.png)
+
+**Verdict: not adopted.** On the front camera it was about even with COLMAP: three front views were
+slightly sharper, with cleaner lane lines. Every back, pillar and repeater view had a worse LPIPS, and some
+were close to a smear.
+
+**Why it lost.**
+- **It is a monocular, ordinary-lens model.** Tesla's pillar, repeater and back cameras are strongly
+  distorted wide lenses. LingBot-Map mis-estimates their intrinsics, so their own paths can't be
+  used.
+- **Using one camera's path for all six is inconsistent.** COLMAP's rig was solved jointly with
+  COLMAP's own path. Putting LingBot-Map's front path under that rig misplaces the side cameras
+  slightly, and Brush blurs what it can't make consistent.
+- **The two front paths split after frame 40.** We don't know which one is right: neither is ground
+  truth. COLMAP renders those views sharper, so LingBot-Map drift is likely.
+
+**Try again if:**
+- a multi-camera or rig-aware version of the model appears;
+- the footage comes from cameras with ordinary, less extreme lenses;
+- you want poses for frames COLMAP drops, used only to *initialise* COLMAP rather than replace it.
+
+**Found along the way: a corrupt frame crashes Brush.** The original frame
+`left_repeater/00074.jpg` in this clip is almost black: mean brightness 28.8 out of 255, standard
+deviation 5.7. In COLMAP it is image 432. Brush v0.3.0 fails on it with "IO error while loading
+dataset: early eof", and it fails on every try, so the retry added in #38 doesn't help. Re-encoding
+the frame or renumbering it doesn't help either. Replacing its pixels with frame 73's fixes the load.
+The real fix is for `otrv` to detect and drop near-uniform or corrupt frames before training.
+
+![The corrupt frame: a nearly black left-repeater image](media/experiments/lingbot-map/corrupt-frame-left-repeater-74.jpg)
+
+**Reproduce** (scripts in [`docs/experiments/lingbot-map/`](experiments/lingbot-map/)):
+
+```sh
+# LingBot-Map v1 checkout + checkpoint per its README; then, per camera:
+python lb_infer.py work/<name>/images/front front.npz --device mps
+# COLMAP model as TXT, then the candidate model with LingBot-Map poses:
+colmap model_converter --input_path work/<name>/sparse/0 --output_path coltxt --output_type TXT
+# work/<candidate>: a copy of work/<name> without sparse/, dense/ and dense_base/
+python lb_poses.py coltxt front.npz work/<name> model/
+uv run python -c "from pathlib import Path; from tsplat import recon; recon.undistort(Path('work/<candidate>'), Path('model'))"
+# remove left_repeater_00074 from work/<candidate>/dense (images + images.txt): the corrupt frame below
+# train both with otrv recon --skip-sfm --eval, then compare:
+uv run python ab_views.py work/<control> work/<candidate> out/
+python flip_gif.py out/ flip.gif front_00040 back_00056 left_pillar_00072 right_repeater_00056
+python front_path_plot.py coltxt front.npz front-path.png
+```
+
+**Sources.**
+- LingBot-Map, Robbyant: <https://github.com/Robbyant/lingbot-map>. We used v1 (Apache-2.0) for
+  inference only; no code or weights are in this repo. v2 is CC BY-NC and was not used.

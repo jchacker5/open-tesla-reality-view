@@ -10,8 +10,10 @@ All notable changes to this project are documented here. The format follows
 - `docs/EXPERIMENTS.md`: a log of what we tried, failures included, with stills, flip GIFs and the
   scripts for each entry. `docs/HILL_CLIMB.md` now makes the write-up a step of the loop. The first
   entry tests LingBot-Map poses in place of COLMAP's, and it is not adopted: the splat is blurrier on
-  the side and back cameras (LPIPS 0.513 against 0.418). The same run found a corrupt dashcam frame
-  that crashes Brush on every retry.
+  the side and back cameras (LPIPS 0.513 against 0.418). The same run found a black frame
+  that crashes Brush on every retry. The second entry tests SIFT + LightGlue features with COLMAP's global
+  mapper: the front camera is much sharper and the side cameras are worse, so it is not adopted yet. It
+  also found that the demo window contains a fade between two drives.
 
 ### Fixed
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the

@@ -1,6 +1,10 @@
-"""GIF: each held-out view flips Real -> COLMAP poses -> LingBot-Map poses, labelled, with its LPIPS."""
+"""GIF: each held-out view flips Real -> run A -> run B, labelled, with its LPIPS and PSNR.
+
+Usage: flip_gif.py <ab_views_out_dir> <out.gif> <view>... ; labels via FLIP_A / FLIP_B (default: the LingBot-Map A/B).
+"""
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -19,8 +23,8 @@ for v in views:
     r = ab[v]
     labels = [
         ("Real photo (held out)", ""),
-        ("COLMAP poses (current)", f"LPIPS {r['lpips_A']:.3f}  PSNR {r['psnr_A']:.1f} dB"),
-        ("LingBot-Map poses", f"LPIPS {r['lpips_B']:.3f}  PSNR {r['psnr_B']:.1f} dB"),
+        (os.environ.get("FLIP_A", "COLMAP poses (current)"), f"LPIPS {r['lpips_A']:.3f}  PSNR {r['psnr_A']:.1f} dB"),
+        (os.environ.get("FLIP_B", "LingBot-Map poses"), f"LPIPS {r['lpips_B']:.3f}  PSNR {r['psnr_B']:.1f} dB"),
     ]
     for k, (t, m) in enumerate(labels):
         c = s.crop((k * W, 0, (k + 1) * W, H))

@@ -16,9 +16,9 @@ never leaves your machine.
 [![Release](https://img.shields.io/github/v/release/jchacker5/open-tesla-reality-view?color=3d7bff)](https://github.com/jchacker5/open-tesla-reality-view/releases)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-3ecf8e)](CONTRIBUTING.md)
 
-<img src="docs/media/hero.gif" alt="Chase-cam replay of a real drive rebuilt as a Gaussian splat from a Tesla's dashcam cameras: a white crossover model drives down a reconstructed two-lane street past houses, a fence and a crosswalk sign, with a blue path ribbon ahead" width="760">
+<img src="docs/media/hero.gif" alt="Chase-cam replay of a real drive rebuilt as a Gaussian splat from a Tesla's dashcam cameras: a white Model Y drives down a reconstructed two-lane street past houses, a fence and a crosswalk sign, with a blue path ribbon ahead" width="760">
 
-<sub>The first 10 seconds of a real drive at about 27 mph, rebuilt from a 4-camera (HW3) car's dashcam footage. The white car is the viewer's built-in model; the street around it is the splat.</sub>
+<sub>The first 10 seconds of a real drive at about 27 mph, rebuilt from a 4-camera (HW3) car's dashcam footage. The street is the splat; car overlay uses the <a href="https://sketchfab.com/3d-models/2025-tesla-model-y-619601e7800d418da5922c4fa7833f74">2025 Tesla Model Y</a> model by BloxBloger (CC BY-NC 4.0).</sub>
 
 <img src="docs/media/driver.jpg" alt="Driver-seat view inside the reconstruction: wooden triple-decker houses, power lines and parked cars along a two-lane street, speed and steering angle in the corner" width="760">
 

@@ -387,6 +387,7 @@ Per-view scores: [`per-view-scores.json`](experiments/difix-distill/per-view-sco
 - teach `bench` to accept the extra images (its registration gate rejects them today; the A/B above
   scores only real held-out views).
 
-**What we learned.** Even training views render much blurrier than the photos (17 dB PSNR on a
-training frame), so the splat is not fitting the views it already has. Gap filling cannot fix that;
+**What we learned.** Even views the splat trained on render visibly blurrier than the photos (10-22
+dB PSNR against the photos before colour normalisation), so the splat is not fitting the views it
+already has. Gap filling cannot fix that;
 the footage resolution and camera accuracy can.

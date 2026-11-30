@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   also found that the demo window contains a fade between two drives.
   The third freezes the current lens and rig in the global mapper: a clean camera path, but still
   worse on average (LPIPS 0.441 against 0.426).
+  The fourth adopts a RADIAL lens model (#43). The fifth feeds Difix-cleaned novel views back into
+  training: a small, consistent win (LPIPS 0.441 -> 0.434), not in the pipeline yet.
 
 ### Fixed
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the

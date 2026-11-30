@@ -40,6 +40,8 @@ A lever that wins gets the same write-up, plus a change to the defaults in HILL_
 | 2026-11-28 | [LingBot-Map poses instead of COLMAP](#lingbot-map-poses-instead-of-colmap-2026-11-28) | Not adopted: front camera about even; side and back views blurrier |
 | 2026-11-28 | [SIFT + LightGlue features with the global mapper](#sift--lightglue-features-with-the-global-mapper-2026-11-28) | Not adopted yet: front camera much sharper; back and right cameras worse. Found a scene cut inside the demo window |
 | 2026-11-29 | [Global mapper with the current lens and rig held fixed](#global-mapper-with-the-current-lens-and-rig-held-fixed-2026-11-29) | Not adopted: a clean camera path, but the side and back cameras are still worse than the current model |
+| 2026-11-30 | [RADIAL lens model (one focal length)](#radial-lens-model-one-focal-length-2026-11-30) | **Adopted** (#43, with the global-mapper retry in #42): as sharp as the best lucky run, on every frame |
+| 2026-11-30 | [Difix-cleaned novel views fed back into training](#difix-cleaned-novel-views-fed-back-into-training-2026-11-30) | Small, consistent win (18 of 24 views better); not in the pipeline yet |
 
 ---
 
@@ -307,3 +309,84 @@ colmap global_mapper --database_path fixed.db --image_path work/<variant>/images
   --GlobalMapper.refine_sensor_from_rig 0
 # then the same undistort, train, bench and ab_views steps as the previous entry
 ```
+
+### RADIAL lens model (one focal length) (2026-11-30)
+
+**Question.** Every model so far fitted each camera with COLMAP's `OPENCV` lens (separate fx and fy,
+two radial and two tangential terms). On 226x144 frames those drift to unphysical values: fx and fy
+up to 3x apart. Does a simpler lens with one focal length do better?
+
+**First finding: the incremental mapper is luck.** Rerunning otrv's default solve on frames 0-71 gave
+14 separate models and only 8 of 72 moments in the largest (48 images). The earlier "current" model
+(75 moments) was a lucky run, and the original `demo` run got 4. The global mapper placed every frame
+in every run, so this test uses it, and #42 now retries with it automatically.
+
+**What we did.** Same frames 0-71, default SIFT matching, `colmap global_mapper`, one run with
+`--ImageReader.camera_model OPENCV` and one with `RADIAL` ([`lens_variant.py`](experiments/radial-lens/lens_variant.py)),
+both trained the same way (`--color-norm --steps 30000`) and scored on the same 24 held-out views.
+
+| | Current (lucky incremental) | Global + OPENCV | **Global + RADIAL** |
+|---|---|---|---|
+| Moments placed (of 72) | 72 of the 75 | 72 | 72 |
+| 3D points / observations per image | 1,672 / 16 | 528 / 4.8 | **1,502 / 14.0** |
+| front LPIPS | 0.483 | 0.539 | **0.482** |
+| back | 0.416 | 0.471 | **0.416** |
+| left pillar | 0.361 | 0.420 | **0.353** |
+| left repeater | 0.382 | 0.369 | **0.341** |
+| right pillar | 0.515 | 0.577 | **0.505** |
+| right repeater | **0.396** | 0.460 | 0.454 |
+| **all 24** LPIPS (PSNR) | 0.426 (19.13 dB) | 0.473 (18.19 dB) | **0.425** (18.56 dB) |
+
+![Held-out views flipping between the real photo, the current splat and the global + RADIAL splat](media/experiments/radial-lens/flip.gif)
+
+Per-view scores: [`per-view-scores-radial.json`](experiments/radial-lens/per-view-scores-radial.json),
+[`per-view-scores-opencv.json`](experiments/radial-lens/per-view-scores-opencv.json).
+
+**Verdict: adopted** (#43, default `--camera-model RADIAL`). The lens model alone takes the global
+solve from 0.473 to 0.425: as good as the best incremental run we ever got, but on every frame and
+every run. PSNR is still 0.6 dB lower than the lucky run, mostly on the right repeater.
+
+**Caveat.** One low-resolution clip. Re-check `--camera-model OPENCV` on the first full-resolution clip.
+
+### Difix-cleaned novel views fed back into training (2026-11-30)
+
+**Question.** Can we fill gaps by rendering the splat from new viewpoints, cleaning those renders with
+NVIDIA Difix, and training on them as extra views (one round of the Difix3D+ idea)?
+
+**What we did** ([`difix_distill.py`](experiments/difix-distill/difix_distill.py)):
+- Base: the frozen-lens global model (0.441 LPIPS, entry above).
+- For every third training frame (never a held-out or guard frame), move each camera 1 m left, right or
+  up (in turn) and render the splat there with the C++ renderer: 120 novel views.
+- Clean each with `nvidia/difix` (about 5 s per view on an M4; non-commercial research licence).
+- Add them as training images with the real frame's ego mask, and mask out anything the splat never
+  covered (alpha under 0.6). Retrain the same way and score on the same 24 held-out real views.
+
+![Left: real frame. Middle: Difix-cleaned render from 1 m to the side. Right: its training mask (black = ignored)](media/experiments/difix-distill/real-vs-cleaned-novel-view.jpg)
+
+| | Base | + cleaned views |
+|---|---|---|
+| LPIPS (lower is better) | 0.441 | **0.434** |
+| PSNR | 19.01 dB | **19.14 dB** |
+| Held-out views better | | **18 of 24**, and every camera |
+
+![Held-out views flipping between the real photo, the base splat and the splat trained with cleaned novel views](media/experiments/difix-distill/flip.gif)
+
+**Chase and drone views** (left base, right with cleaned views) are still streaky: the viewer's chase
+camera is 7 m behind and 2.7 m above the car, far outside the 1 m shifts. The pole and sky are a
+little cleaner.
+
+![Chase (top) and drone (bottom) snapshots at 6 s, before and after](media/experiments/difix-distill/chase-drone-before-after.jpg)
+
+Per-view scores: [`per-view-scores.json`](experiments/difix-distill/per-view-scores.json).
+
+**Verdict: a small, consistent win; not in the pipeline yet.** Worth building as an opt-in
+`otrv recon --difix-distill` (behind the same licence gate as `--enhance`), but first:
+- rerun on the RADIAL model, the new best base;
+- step the shifts outward over several rounds toward the chase camera's position, as Difix3D+ does,
+  since that is where the gaps are;
+- teach `bench` to accept the extra images (its registration gate rejects them today; the A/B above
+  scores only real held-out views).
+
+**What we learned.** Even training views render much blurrier than the photos (17 dB PSNR on a
+training frame), so the splat is not fitting the views it already has. Gap filling cannot fix that;
+the footage resolution and camera accuracy can.

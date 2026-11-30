@@ -18,7 +18,6 @@ from scipy.spatial import cKDTree
 from . import brush, gps_priors
 from .splats import CAM_HEIGHT_M
 
-
 GLOBAL_FALLBACK_FRAC = 0.6  # incremental models registering less than this share of images get a global retry
 
 

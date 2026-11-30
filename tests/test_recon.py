@@ -282,3 +282,51 @@ def test_export_path_scale_not_inflated_at_path_ends(tmp_path):
     path = json.loads(recon.export_path(work, work / "dense").read_text())
     assert [f["p"][2] for f in path["frames"]] == pytest.approx(list(range(10)), abs=1e-6)
     assert path["metresPerUnit"] == pytest.approx(10.0, rel=1e-4)
+
+
+def _fallback_work(tmp_path, n_images=10):
+    work = tmp_path / "w"
+    (work / "images" / "front").mkdir(parents=True)
+    for i in range(n_images):
+        (work / "images" / "front" / f"{i:05d}.jpg").write_bytes(b"")
+    return work
+
+
+def _fake_mappers(monkeypatch, incremental, global_):
+    calls = []
+
+    def fake_sh(*args):
+        calls.append(args[1])
+        n = {"mapper": incremental, "global_mapper": global_}.get(args[1])
+        if n is not None:
+            out = Path(args[args.index("--output_path") + 1]) / "0"
+            out.mkdir(parents=True)
+            (out / "images.bin").write_bytes(struct.pack("<Q", n))
+
+    monkeypatch.setattr(recon, "sh", fake_sh)
+    return calls
+
+
+def test_sfm_retries_with_global_mapper_when_incremental_registers_few(tmp_path, monkeypatch):
+    work = _fallback_work(tmp_path)
+    calls = _fake_mappers(monkeypatch, incremental=2, global_=10)
+    model = recon.sfm(work, global_mapper=False, rig=False)
+    assert calls.count("global_mapper") == 1
+    assert model == work / "sparse" / "0" and recon._registered(model) == 10
+    assert not (work / "sparse_global").exists()
+    assert bench._sfm_model(work) == model  # bench reads the same model
+
+
+def test_sfm_keeps_incremental_model_when_global_is_no_better(tmp_path, monkeypatch):
+    work = _fallback_work(tmp_path)
+    calls = _fake_mappers(monkeypatch, incremental=4, global_=3)
+    model = recon.sfm(work, global_mapper=False, rig=False)
+    assert "global_mapper" in calls and recon._registered(model) == 4
+    assert not (work / "sparse_global").exists()
+
+
+def test_sfm_skips_global_retry_when_incremental_registers_most(tmp_path, monkeypatch):
+    work = _fallback_work(tmp_path)
+    calls = _fake_mappers(monkeypatch, incremental=7, global_=10)
+    model = recon.sfm(work, global_mapper=False, rig=False)
+    assert "global_mapper" not in calls and recon._registered(model) == 7

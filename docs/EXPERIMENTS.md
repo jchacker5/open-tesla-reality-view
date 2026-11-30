@@ -39,6 +39,7 @@ A lever that wins gets the same write-up, plus a change to the defaults in HILL_
 |---|---|---|
 | 2026-11-28 | [LingBot-Map poses instead of COLMAP](#lingbot-map-poses-instead-of-colmap-2026-11-28) | Not adopted: front camera about even; side and back views blurrier |
 | 2026-11-28 | [SIFT + LightGlue features with the global mapper](#sift--lightglue-features-with-the-global-mapper-2026-11-28) | Not adopted yet: front camera much sharper; back and right cameras worse. Found a scene cut inside the demo window |
+| 2026-11-29 | [Global mapper with the current lens and rig held fixed](#global-mapper-with-the-current-lens-and-rig-held-fixed-2026-11-29) | Not adopted: a clean camera path, but the side and back cameras are still worse than the current model |
 
 ---
 
@@ -220,7 +221,7 @@ But the back, pillar and right-repeater cameras got worse, so the average is wor
 
 **Pipeline bug to fix: scene cuts.** `otrv prep` should detect fades and cuts (the same near-black
 frame in every camera, or a sudden jump in every camera at once) and keep the window on one side of
-them. On this clip, the default 20 s window from 2.0 s crosses the cut.
+them. On this clip, the default 20 s window from 2.0 s crosses the cut. Fixed for fades in #41.
 
 **Reproduce** (scripts in [`docs/experiments/sift-lightglue-global/`](experiments/sift-lightglue-global/)):
 
@@ -242,3 +243,67 @@ FLIP_A="Current" FLIP_B="SIFT+LightGlue" python ../lingbot-map/flip_gif.py out/ 
 - LightGlue: Lindenberger, Sarlin and Pollefeys, "LightGlue: Local Feature Matching at Light Speed",
   ICCV 2023. <https://github.com/cvg/LightGlue>
 
+### Global mapper with the current lens and rig held fixed (2026-11-29)
+
+**Question.** The previous entry guessed that the side and back cameras got worse because the global
+mapper re-estimated their lens settings and rig offsets from tiny images. If we copy those from the
+current model, where the side views look good, and freeze them, do we keep the sharper front camera
+without losing the others?
+
+**What we did.**
+- Same SIFT + LightGlue database and frames 0-71 as the previous entry.
+- [`fix_db.py`](experiments/frozen-lens-rig/fix_db.py) writes the current model's `cameras.txt` (OPENCV
+  intrinsics) and `rigs.txt` (sensor-from-rig poses) into the database and marks the focal lengths as
+  known.
+- `colmap global_mapper` with `--GlobalMapper.ba_refine_focal_length 0`, `ba_refine_extra_params 0`,
+  `ba_refine_principal_point 0` and `refine_sensor_from_rig 0`.
+- Trained the same way (`--color-norm --steps 30000`) and scored on the same 24 held-out views.
+
+**The solve itself is the cleanest yet:** all 72 frames placed, one smooth path for all six cameras
+with no jumps, and a reprojection error of 0.53 px (1.2 px with the lens and rig free). It has fewer
+points (1,221, against 4,788).
+
+![Camera paths seen from above: the current model (left) jumps twice; the frozen lens and rig model (right) is one smooth path for all six cameras](media/experiments/frozen-lens-rig/camera-paths.png)
+
+**Results** (mean LPIPS per camera, lower is better):
+
+| Camera | Current | Global, lens and rig free | Global, lens and rig frozen |
+|---|---|---|---|
+| front | 0.483 | **0.373** | 0.424 |
+| left repeater | 0.382 | **0.343** | 0.413 |
+| back | **0.416** | 0.526 | 0.456 |
+| left pillar | **0.361** | 0.411 | 0.391 |
+| right pillar | **0.515** | 0.544 | 0.520 |
+| right repeater | **0.396** | 0.508 | 0.443 |
+| **all 24** (PSNR) | **0.426** (19.13 dB) | 0.451 (18.70 dB) | 0.441 (19.00 dB) |
+
+![Held-out views flipping between the real photo, the current splat and the frozen lens and rig splat](media/experiments/frozen-lens-rig/flip.gif)
+
+Per-view scores: [`per-view-scores.json`](experiments/frozen-lens-rig/per-view-scores.json).
+
+**Verdict: not adopted.** Freezing the lens and rig takes back about half of the side and back loss,
+but also about half of the front gain, and the current model still wins on average (it is better on
+17 of 24 views).
+
+**What we learned.**
+- The lens and rig were only part of the story. Even with the current model's own cameras, a smoother
+  and more consistent path does not make sharper side views.
+- The current model's intrinsics are not physical either: fx and fy differ by up to 3x on the pillar
+  and repeater cameras. Brush has learned to work with them, so "better" poses scored against them
+  are not automatically better.
+- Fewer 3D points (1,221 against 1,672) means a sparser starting point for the splat.
+
+**Try next:** a real lens calibration per camera (one checkerboard or one long, well-registered drive)
+reused for every clip, with fx = fy; then rerun both global solves on top of it.
+
+**Reproduce** (after the previous entry's `sfm_variant.py` and `list.txt`):
+
+```sh
+cp work/<variant>/colmap.db fixed.db
+python docs/experiments/frozen-lens-rig/fix_db.py fixed.db <current model as TXT>
+colmap global_mapper --database_path fixed.db --image_path work/<variant>/images --output_path glob_fixed \
+  --GlobalMapper.image_list_path list.txt --GlobalMapper.ba_refine_focal_length 0 \
+  --GlobalMapper.ba_refine_extra_params 0 --GlobalMapper.ba_refine_principal_point 0 \
+  --GlobalMapper.refine_sensor_from_rig 0
+# then the same undistort, train, bench and ab_views steps as the previous entry
+```

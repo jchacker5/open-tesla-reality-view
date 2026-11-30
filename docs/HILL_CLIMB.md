@@ -166,7 +166,9 @@ After each step, add an entry to [EXPERIMENTS.md](EXPERIMENTS.md) with its still
 included.
 
 Already tried and not adopted: replacing COLMAP's poses with LingBot-Map's (blurrier side and back
-views; see [EXPERIMENTS.md](EXPERIMENTS.md#lingbot-map-poses-instead-of-colmap-2026-11-28)).
+views; see [EXPERIMENTS.md](EXPERIMENTS.md#lingbot-map-poses-instead-of-colmap-2026-11-28)), and COLMAP's global mapper with SIFT + LightGlue matches, with the lens
+and rig either free or frozen (sharper front camera, worse side and back cameras; see
+[EXPERIMENTS.md](EXPERIMENTS.md#global-mapper-with-the-current-lens-and-rig-held-fixed-2026-11-29)).
 
 
 ### What the quality score establishes

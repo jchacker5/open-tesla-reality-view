@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   that crashes Brush on every retry. The second entry tests SIFT + LightGlue features with COLMAP's global
   mapper: the front camera is much sharper and the side cameras are worse, so it is not adopted yet. It
   also found that the demo window contains a fade between two drives.
+  The third freezes the current lens and rig in the global mapper: a clean camera path, but still
+  worse on average (LPIPS 0.441 against 0.426).
 
 ### Fixed
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the

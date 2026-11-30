@@ -359,3 +359,58 @@ def test_prep_stitches_two_real_clips_with_ffmpeg(tmp_path):
     assert meta["frames"]["front"] == 10
     assert not (out / "_stitch").exists()
     assert (out / "viewer" / "cams" / "front.mp4").is_file()
+
+
+def _write_drive(out, cams, n, fade=(), dark=False):
+    """Noise frames that drift slowly (a drive); `fade` frames go near-black, `dark` dims all frames."""
+    scene = np.random.default_rng(0).integers(40, 200, (40, 64, 3)).astype(np.float32)
+    for c in cams:
+        d = out / "images" / c
+        d.mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            img = np.roll(scene, i, axis=1) * (0.15 if i in fade else 1) * (0.2 if dark else 1)
+            Image.fromarray(img.astype(np.uint8)).save(d / f"{i:05d}.jpg", quality=95)
+
+
+def test_longest_clean_run():
+    assert prep.longest_clean_run(10, set()) == (0, 10)
+    assert prep.longest_clean_run(10, {3, 4}) == (5, 10)
+    assert prep.longest_clean_run(10, {6}) == (0, 6)
+    assert prep.longest_clean_run(3, {0, 1, 2}) == (0, 0)
+
+
+def test_fade_frames_pads_the_dip(tmp_path):
+    cams = ["front", "back"]
+    _write_drive(tmp_path, cams, 30, fade={20, 21})
+    assert prep.fade_frames(tmp_path, cams, 30, fps=6.0) == set(range(18, 24))  # padded by 2 at 6 fps
+
+
+def test_fade_frames_ignores_clean_and_night_windows(tmp_path):
+    cams = ["front", "back"]
+    _write_drive(tmp_path / "day", cams, 20)
+    _write_drive(tmp_path / "night", cams, 20, dark=True)
+    assert prep.fade_frames(tmp_path / "day", cams, 20, fps=6.0) == set()
+    assert prep.fade_frames(tmp_path / "night", cams, 20, fps=6.0) == set()
+
+
+def test_drop_fades_keeps_longest_stretch_and_shifts_start(tmp_path):
+    cams = ["front", "back"]
+    _write_drive(tmp_path, cams, 30, fade={4, 5})  # the longer clean part is after the fade
+    start, info = prep.drop_fades(tmp_path, cams, 10.0, fps=6.0)
+    assert info == {"fade_frames": [2, 3, 4, 5, 6, 7], "kept_frames": [8, 30], "of": 30}
+    assert start == pytest.approx(10 + 8 / 6, abs=1e-3)
+    for c in cams:
+        names = sorted(p.name for p in (tmp_path / "images" / c).glob("*.jpg"))
+        assert names == [f"{i:05d}.jpg" for i in range(22)]
+
+
+def test_drop_fades_leaves_clean_window(tmp_path):
+    _write_drive(tmp_path, ["front"], 12)
+    assert prep.drop_fades(tmp_path, ["front"], 3.0, fps=6.0) == (3.0, None)
+    assert len(list((tmp_path / "images" / "front").glob("*.jpg"))) == 12
+
+
+def test_drop_fades_rejects_window_with_no_clean_stretch(tmp_path):
+    _write_drive(tmp_path, ["front"], 14, fade={3, 4, 9, 10})
+    with pytest.raises(SystemExit, match="no clean stretch"):
+        prep.drop_fades(tmp_path, ["front"], 0.0, fps=6.0)

@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- `otrv prep` now notices when a window fades to black between two drives (TeslaCam clips can
+  hold one), and keeps the longest stretch without the fade, moving `start` if needed (`meta.json`
+  records both `requested_start` and the dropped frames under `fade`). On the demo clip the fade at
+  14.3 s made COLMAP stop registering, made Brush crash on the black frame, and gave the global
+  mapper a jump in the camera path.
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the
   viewer modules, car model and `features.json` the same way `otrv view` does.
 - `otrv render --enhance` failed at model load after a Dependabot bump of `peft` (0.9.0 -> 0.22.0,

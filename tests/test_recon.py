@@ -282,3 +282,22 @@ def test_export_path_scale_not_inflated_at_path_ends(tmp_path):
     path = json.loads(recon.export_path(work, work / "dense").read_text())
     assert [f["p"][2] for f in path["frames"]] == pytest.approx(list(range(10)), abs=1e-6)
     assert path["metresPerUnit"] == pytest.approx(10.0, rel=1e-4)
+
+
+def test_sfm_uses_radial_lens_model_by_default(tmp_path, monkeypatch):
+    work = tmp_path / "w"
+    (work / "images" / "front").mkdir(parents=True)
+    calls = []
+
+    def fake_sh(*args):
+        calls.append(args)
+        if args[1] == "mapper":
+            out = Path(args[args.index("--output_path") + 1]) / "0"
+            out.mkdir(parents=True)
+            (out / "images.bin").write_bytes(struct.pack("<Q", 1))
+
+    monkeypatch.setattr(recon, "sh", fake_sh)
+    recon.sfm(work, rig=False)
+    recon.sfm(work, rig=False, camera_model="OPENCV")
+    models = [c[c.index("--ImageReader.camera_model") + 1] for c in calls if c[1] == "feature_extractor"]
+    assert models == ["RADIAL", "OPENCV"]

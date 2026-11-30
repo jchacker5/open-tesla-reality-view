@@ -112,6 +112,6 @@ def test_default_lpips_reaches_brush_and_recon_args(stubbed, monkeypatch):
 def test_gps_priors_flag_reaches_sfm_and_recon_args(stubbed):
     work, calls = stubbed
     cli.main(["recon", "r", "--gps-priors", "--gps-sigma", "3.5"])
-    assert calls["sfm"][3:] == (True, 3.5)
+    assert calls["sfm"][3:] == (True, 3.5, "RADIAL")
     rec = json.loads((work / "recon_args.json").read_text())
     assert rec["gps_priors"] is True and rec["gps_sigma"] == 3.5

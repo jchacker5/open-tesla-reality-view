@@ -344,6 +344,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     a.add_argument("--global-mapper", action="store_true", help="use COLMAP's global mapper instead of incremental")
     a.add_argument(
+        "--camera-model",
+        choices=recon.CAMERA_MODELS,
+        default="RADIAL",
+        help="COLMAP lens model per camera (default RADIAL: one focal length; OPENCV is the old default)",
+    )
+    a.add_argument(
         "--gps-priors",
         action="store_true",
         help="use SEI GPS fixes as COLMAP pose_prior_mapper priors (metric ENU scale, less drift)",
@@ -666,7 +672,7 @@ def cmd_recon(args) -> None:
     timings = {k: v for k, v in timings.items() if k in ("sfm", "undistort")}  # only the stages we reuse
     t0 = time.perf_counter()
     if not args.skip_sfm:
-        model = recon.sfm(work, args.global_mapper, not args.no_rig, args.gps_priors, args.gps_sigma)
+        model = recon.sfm(work, args.global_mapper, not args.no_rig, args.gps_priors, args.gps_sigma, args.camera_model)
         timings["sfm"] = time.perf_counter() - t0
         t0 = time.perf_counter()
         dense = recon.undistort(work, model)
@@ -719,6 +725,7 @@ def cmd_recon(args) -> None:
                 "backend": args.backend,
                 "steps": args.steps,
                 "global_mapper": args.global_mapper,
+                "camera_model": None if args.skip_sfm else args.camera_model,
                 "gps_priors": args.gps_priors,
                 "gps_sigma": args.gps_sigma,
                 "rig": not args.no_rig,

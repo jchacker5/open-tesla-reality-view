@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Sharper splats from a more realistic lens model. COLMAP now fits each camera with `RADIAL` (one
+  focal length, two radial distortion terms) instead of `OPENCV`, whose separate fx/fy drifted up to
+  3x apart on the 226x144 side cameras. With the global mapper on the demo clip: about 3x more points per
+  image and LPIPS 0.473 -> 0.425 on the held-out views. `otrv recon --camera-model OPENCV` restores
+  the old behaviour.
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the
   viewer modules, car model and `features.json` the same way `otrv view` does.
 - `otrv render --enhance` failed at model load after a Dependabot bump of `peft` (0.9.0 -> 0.22.0,

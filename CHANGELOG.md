@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- `otrv prep` now notices when a window fades to black between two drives (TeslaCam clips can
+  hold one), and keeps the longest stretch without the fade, moving `start` if needed (`meta.json`
+  records both `requested_start` and the dropped frames under `fade`). On the demo clip the fade at
+  14.3 s made COLMAP stop registering, made Brush crash on the black frame, and gave the global
+  mapper a jump in the camera path.
 - `otrv recon` no longer trains on a fragment of the drive when COLMAP's incremental mapper breaks
   the window into many small models (common on small, low-texture TeslaCam frames, and which piece
   wins changes from run to run). When it registers under 60% of the images, recon retries with the

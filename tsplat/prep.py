@@ -63,6 +63,7 @@ RIG = {
     "back": (180, (0.0, 0.55, -3.0)),
 }
 MOVER_CLASSES = {0, 1, 2, 3, 5, 7}  # COCO: person, bicycle, car, motorcycle, bus, truck
+DARK_FRAC = 0.6  # a frame this much darker than the frames before and after it is part of a fade
 
 
 def ff(*args: str) -> None:
@@ -110,6 +111,78 @@ def extract_frames(cams: dict, out: Path, start: float, dur: float, fps: float, 
             "0",
             str(d / "%05d.jpg"),
         )
+
+
+def fade_frames(out: Path, cams: list[str], n: int, fps: float) -> set[int]:
+    """Frames that are part of a fade to black, padded by the part-faded frames either side.
+    TeslaCam clips can fade to black between two drives inside one window, and COLMAP and Brush break
+    on it. A fade is a dip: on most cameras at once (median over cameras) the frame is much darker than
+    the frames both before and after it, so night driving, dusk, or a dark start are not fades."""
+    luma = np.array(
+        [np.median([_gray(out / "images" / c / f"{i:05d}.jpg", (64, 40)).mean() for c in cams]) for i in range(n)]
+    )
+    dark: set[int] = set()
+    for i in range(1, n - 1):
+        ref = min(np.median(luma[:i]), np.median(luma[i + 1 :]))
+        if luma[i] < DARK_FRAC * ref:
+            # Extend through the contiguous dark interval so long fades near either end don't
+            # collapse the prefix/suffix median and leave trailing black frames unmasked.
+            thresh = DARK_FRAC * ref
+            for step in (-1, 1):
+                k = i
+                while 0 < k < n - 1 and luma[k] < thresh:
+                    dark.add(k)
+                    k += step
+    pad = max(1, round(fps / 3))
+    return {j for i in dark for j in range(i - pad, i + pad + 1) if 0 <= j < n}
+
+
+def longest_clean_run(n: int, bad: set[int]) -> tuple[int, int]:
+    """[a, b) of the longest stretch of frames with no bad frame in it."""
+    best, a = (0, 0), None
+    for i in range(n + 1):
+        if i == n or i in bad:
+            if a is not None and i - a > best[1] - best[0]:
+                best = (a, i)
+            a = None
+        elif a is None:
+            a = i
+    return best
+
+
+def trim_frames(out: Path, cams: list[str], a: int, b: int, n: int) -> None:
+    """Keep frames [a, b) of every camera (a camera's extra tail frames stay when b == n),
+    renumbered from 00000."""
+    for c in cams:
+        d = out / "images" / c
+        for f in sorted(d.glob("*.jpg")):
+            i = int(f.stem)
+            if i < a or (b < n and i >= b):
+                f.unlink()
+        for f in sorted(d.glob("*.jpg")):
+            f.rename(d / f"{int(f.stem) - a:05d}.jpg")
+
+
+def drop_fades(out: Path, cams: list[str], start: float, fps: float) -> tuple[float, dict | None]:
+    """Cut the window down to its longest stretch without a fade to black. Returns the new start
+    time and what was dropped (None when the window was clean)."""
+    n = min(len(list((out / "images" / c).glob("*.jpg"))) for c in cams)
+    bad = fade_frames(out, cams, n, fps) if n >= 3 else set()
+    if not bad:
+        return start, None
+    a, b = longest_clean_run(n, bad)
+    if b - a < max(3, round(2 * fps)):
+        raise SystemExit(
+            f"the window fades to black (frames {min(bad)}-{max(bad)}) and has no clean stretch of 2 s or more; "
+            "pick another --start"
+        )
+    trim_frames(out, cams, a, b, n)
+    new_start = round(start + a / fps, 3)
+    print(
+        f"fade to black at frames {min(bad)}-{max(bad)} (likely a cut between two drives): "
+        f"keeping frames {a}-{b - 1} of {n}, start {start:g}s -> {new_start:g}s"
+    )
+    return new_start, {"fade_frames": sorted(bad), "kept_frames": [a, b], "of": n}
 
 
 def _body_region(cam: str, h: int, w: int) -> np.ndarray:
@@ -568,6 +641,7 @@ def run(
 ) -> Path:
     clips = json.loads(Path(index).read_text())
     selected = resolve_clips(clips, clip_id, start, dur, stitch=stitch)
+    requested_start = start
     seconds = sum(c["seconds"] for c in selected) if all(c.get("seconds") for c in selected) else None
     combined = {"id": "+".join(c["id"] for c in selected), "seconds": seconds}
     check_window(combined, start, dur)
@@ -583,6 +657,7 @@ def run(
         clip_label = f"{len(selected)} clips, " if len(selected) > 1 else ""
         print(f"[{name}] {clip_label}{len(cams)} cams, {start}s +{dur}s @ {fps} fps")
         extract_frames(cams, out, start, dur, fps, width)
+        start, fade = drop_fades(out, list(cams), start, fps)
         counts = {c: len(list((out / "images" / c).glob("*.jpg"))) for c in cams}
         if not counts or min(counts.values()) == 0:
             empty = [c for c, n in counts.items() if n == 0]
@@ -608,6 +683,7 @@ def run(
                 "clips": [c["id"] for c in selected],
                 "timestamp": selected[0]["timestamp"],
                 "start": start,
+                "requested_start": requested_start,
                 "dur": actual_dur,
                 "requested_dur": dur,
                 "fps": fps,
@@ -617,6 +693,7 @@ def run(
                 "sky_model": sky_model,
                 "mask_movers": movers,
                 "eval_times": holdout.eval_times(actual_dur),
+                "fade": fade,
             },
             indent=1,
         )

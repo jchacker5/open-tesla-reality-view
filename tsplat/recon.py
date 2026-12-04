@@ -18,6 +18,8 @@ from scipy.spatial import cKDTree
 from . import brush, gps_priors
 from .splats import CAM_HEIGHT_M
 
+GLOBAL_FALLBACK_FRAC = 0.6  # incremental models registering less than this share of images get a global retry
+
 
 def sh(*args: str) -> None:
     print("$", " ".join(args[:2]), "...")
@@ -85,6 +87,32 @@ def _map(
     sh(*cmd)
     models = [d for d in out.iterdir() if _registered(d)]
     return max(models, key=_registered) if models else None
+
+
+def _global_fallback(work: Path, db: Path, best: Path | None) -> Path | None:
+    """If the incremental mapper registered under GLOBAL_FALLBACK_FRAC of the images (it often breaks
+    small, low-texture TeslaCam frames into many tiny models, and which piece wins changes run to run),
+    run COLMAP's global mapper on the same matches and keep whichever model registers more images."""
+    total = sum(1 for _ in (work / "images").glob("*/*.jpg"))
+    got = _registered(best) if best else 0
+    if not total or got >= GLOBAL_FALLBACK_FRAC * total:
+        return best
+    print(f"incremental mapper registered {got} of {total} images; retrying with COLMAP's global mapper")
+    alt_dir = work / "sparse_global"
+    try:
+        alt = _map(work, db, alt_dir, True)
+    except subprocess.CalledProcessError as e:
+        print(f"global mapper failed ({e}); keeping the incremental model")
+        shutil.rmtree(alt_dir, ignore_errors=True)
+        return best
+    if alt is None or _registered(alt) <= got:
+        print("global mapper did no better; keeping the incremental model")
+        shutil.rmtree(alt_dir, ignore_errors=True)
+        return best
+    print(f"global mapper registered {_registered(alt)} of {total} images; using it")
+    shutil.rmtree(work / "sparse", ignore_errors=True)
+    alt_dir.rename(work / "sparse")
+    return work / "sparse" / alt.name
 
 
 def _apply_gps_priors(work: Path, db: Path, sigma_h_m: float) -> bool:
@@ -167,6 +195,8 @@ def sfm(
     )
     use_priors = _apply_gps_priors(work, db, gps_sigma_m) if gps_priors else False
     best = _map(work, db, work / "sparse", global_mapper, pose_priors=use_priors)
+    if not global_mapper and not use_priors:
+        best = _global_fallback(work, db, best)
     if best is None:
         raise SystemExit(
             "COLMAP could not register the images. Try a window where the car is moving "

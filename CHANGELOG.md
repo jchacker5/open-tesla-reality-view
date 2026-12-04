@@ -25,6 +25,11 @@ All notable changes to this project are documented here. The format follows
   records both `requested_start` and the dropped frames under `fade`). On the demo clip the fade at
   14.3 s made COLMAP stop registering, made Brush crash on the black frame, and gave the global
   mapper a jump in the camera path.
+- `otrv recon` no longer trains on a fragment of the drive when COLMAP's incremental mapper breaks
+  the window into many small models (common on small, low-texture TeslaCam frames, and which piece
+  wins changes from run to run). When it registers under 60% of the images, recon retries with the
+  global mapper on the same matches and keeps whichever model registers more. On the demo clip
+  (frames 0-71): 42 of 432 images incremental, 432 of 432 after the retry.
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the
   viewer modules, car model and `features.json` the same way `otrv view` does.
 - `otrv render --enhance` failed at model load after a Dependabot bump of `peft` (0.9.0 -> 0.22.0,

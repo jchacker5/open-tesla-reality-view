@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 d, out = Path(sys.argv[1]), sys.argv[2]
 views = sys.argv[3:]
-ab = {r["view"]: r for r in json.load(open(d / "ab.json"))}
+with open(d / "ab.json") as fp:
+    ab = {r["view"]: r for r in json.load(fp)}
 font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 20)
 small = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 15)
 frames, durs = [], []

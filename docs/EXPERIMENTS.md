@@ -68,7 +68,8 @@ than COLMAP, and so a sharper splat?
     That path was Sim3-aligned to COLMAP's front-camera centres with RANSAC, which found 41
     of 75 frames consistent (RMSE 0.92% of path length).
   - **Initial points:** LingBot-Map's confident non-sky front depth (155k points), replacing COLMAP's
-    points.
+    points (`lb_poses.py` was later updated to exclude `holdout.plan(...).held` frames; the Nov 28 run
+    below predates that filter, and LingBot-Map still lost to COLMAP).
   - **Coverage:** all 720 frames get a pose.
 - Training and scoring: both runs used `otrv recon --skip-sfm --eval --steps 30000` and Brush v0.3.0
   with the same seed. They were scored on the 30 held-out views they share (`ab_views.py`: masked PSNR

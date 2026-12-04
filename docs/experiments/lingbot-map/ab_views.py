@@ -56,4 +56,5 @@ for r in rows:
     print(
         f"{r['view']:22s} PSNR {r['psnr_A']:.2f} -> {r['psnr_B']:.2f}   LPIPS {r['lpips_A']:.3f} -> {r['lpips_B']:.3f}"
     )
-json.dump(rows, open(out / "ab.json", "w"), indent=1)
+with open(out / "ab.json", "w") as fp:
+    json.dump(rows, fp, indent=1)

@@ -9,12 +9,15 @@ Points: LingBot front depth only (confident, non-sky), in the same frame.
 Usage: lb_poses.py <colmap_txt_dir> <front.npz> <src_work> <out_model_dir>
 """
 
+import json
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
+
+from tsplat import holdout
 
 col, npz, src, out = (Path(p) for p in sys.argv[1:5])
 out.mkdir(parents=True, exist_ok=True)
@@ -117,10 +120,18 @@ for cam, cid in sorted(cam_of.items()):
 (out / "images.txt").write_text("\n".join(lines) + "\n")
 (out / "cameras.txt").write_text((col / "cameras.txt").read_text())
 
-# points: COLMAP's (no tracks) + LingBot front depth
+# points: COLMAP's (no tracks) + LingBot front depth (excluding held-out and guard frames)
+meta = json.loads((src / "meta.json").read_text()) if (src / "meta.json").is_file() else {}
+split = (
+    holdout.plan([f"{ref_cam}/{name}" for name in z["names"]], float(meta["fps"]), float(meta["dur"]))
+    if meta.get("fps") and meta.get("dur")
+    else holdout.Split()
+)
 pts = []  # COLMAP points dropped: part of its model is a misplaced second piece
 H, Wd = z["pre_hw"]
 for i in range(0, n, 3):
+    if Path(str(z["names"][i])).stem in split.held:
+        continue
     d, K = z["depth"][i], z["K"][i]
     v, u = np.mgrid[0:H:4, 0:Wd:4]
     zz = d[::4, ::4]

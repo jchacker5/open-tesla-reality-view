@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `docs/EXPERIMENTS.md`: a log of what we tried, failures included, with stills, flip GIFs and the
+  scripts for each entry. `docs/HILL_CLIMB.md` now makes the write-up a step of the loop. The first
+  entry tests LingBot-Map poses in place of COLMAP's, and it is not adopted: the splat is blurrier on
+  the side and back cameras (LPIPS 0.513 against 0.418). The same run found a black frame
+  that crashes Brush on every retry. The second entry tests SIFT + LightGlue features with COLMAP's global
+  mapper: the front camera is much sharper and the side cameras are worse, so it is not adopted yet. It
+  also found that the demo window contains a fade between two drives.
+  The third freezes the current lens and rig in the global mapper: a clean camera path, but still
+  worse on average (LPIPS 0.441 against 0.426).
+  The fourth adopts a RADIAL lens model (#43). The fifth feeds Difix-cleaned novel views back into
+  training: a small, consistent win (LPIPS 0.441 -> 0.434), not in the pipeline yet.
+
 ### Fixed
 - `otrv prep` now notices when a window fades to black between two drives (TeslaCam clips can
   hold one), and keeps the longest stretch without the fade, moving `start` if needed (`meta.json`

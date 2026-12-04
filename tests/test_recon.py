@@ -332,6 +332,24 @@ def test_sfm_skips_global_retry_when_incremental_registers_most(tmp_path, monkey
     assert "global_mapper" not in calls and recon._registered(model) == 7
 
 
+def test_sfm_keeps_incremental_model_when_global_retry_fails(tmp_path, monkeypatch):
+    work = _fallback_work(tmp_path)
+
+    def fake_sh(*args):
+        if args[1] == "mapper":
+            out = Path(args[args.index("--output_path") + 1]) / "0"
+            out.mkdir(parents=True)
+            (out / "images.bin").write_bytes(struct.pack("<Q", 4))
+        elif args[1] == "global_mapper":
+            Path(args[args.index("--output_path") + 1]).mkdir(parents=True, exist_ok=True)
+            raise subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(recon, "sh", fake_sh)
+    model = recon.sfm(work, global_mapper=False, rig=False)
+    assert model == work / "sparse" / "0" and recon._registered(model) == 4
+    assert not (work / "sparse_global").exists()
+
+
 def test_sfm_uses_radial_lens_model_by_default(tmp_path, monkeypatch):
     work = tmp_path / "w"
     (work / "images" / "front").mkdir(parents=True)

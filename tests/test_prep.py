@@ -385,6 +385,14 @@ def test_fade_frames_pads_the_dip(tmp_path):
     assert prep.fade_frames(tmp_path, cams, 30, fps=6.0) == set(range(18, 24))  # padded by 2 at 6 fps
 
 
+def test_fade_frames_catches_long_fade_near_end(tmp_path):
+    cams = ["front", "back"]
+    _write_drive(tmp_path / "start", cams, 30, fade=set(range(1, 7)))
+    _write_drive(tmp_path / "end", cams, 30, fade=set(range(23, 29)))
+    assert prep.fade_frames(tmp_path / "start", cams, 30, fps=6.0) == set(range(0, 9))
+    assert prep.fade_frames(tmp_path / "end", cams, 30, fps=6.0) == set(range(21, 30))
+
+
 def test_fade_frames_ignores_clean_and_night_windows(tmp_path):
     cams = ["front", "back"]
     _write_drive(tmp_path / "day", cams, 20)

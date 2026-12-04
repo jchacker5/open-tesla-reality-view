@@ -121,7 +121,18 @@ def fade_frames(out: Path, cams: list[str], n: int, fps: float) -> set[int]:
     luma = np.array(
         [np.median([_gray(out / "images" / c / f"{i:05d}.jpg", (64, 40)).mean() for c in cams]) for i in range(n)]
     )
-    dark = [i for i in range(1, n - 1) if luma[i] < DARK_FRAC * min(np.median(luma[:i]), np.median(luma[i + 1 :]))]
+    dark: set[int] = set()
+    for i in range(1, n - 1):
+        ref = min(np.median(luma[:i]), np.median(luma[i + 1 :]))
+        if luma[i] < DARK_FRAC * ref:
+            # Extend through the contiguous dark interval so long fades near either end don't
+            # collapse the prefix/suffix median and leave trailing black frames unmasked.
+            thresh = DARK_FRAC * ref
+            for step in (-1, 1):
+                k = i
+                while 0 < k < n - 1 and luma[k] < thresh:
+                    dark.add(k)
+                    k += step
     pad = max(1, round(fps / 3))
     return {j for i in dark for j in range(i - pad, i + pad + 1) if 0 <= j < n}
 

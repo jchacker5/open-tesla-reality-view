@@ -103,7 +103,12 @@ def _global_fallback(work: Path, db: Path, best: Path | None) -> Path | None:
         return best
     print(f"incremental mapper registered {got} of {total} images; retrying with COLMAP's global mapper")
     alt_dir = work / "sparse_global"
-    alt = _map(work, db, alt_dir, True)
+    try:
+        alt = _map(work, db, alt_dir, True)
+    except subprocess.CalledProcessError as e:
+        print(f"global mapper failed ({e}); keeping the incremental model")
+        shutil.rmtree(alt_dir, ignore_errors=True)
+        return best
     if alt is None or _registered(alt) <= got:
         print("global mapper did no better; keeping the incremental model")
         shutil.rmtree(alt_dir, ignore_errors=True)

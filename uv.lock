@@ -1680,7 +1680,7 @@ wheels = [
 
 [[package]]
 name = "open-tesla-reality-view"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-23-open-tesla-reality-view-enhance' and extra == 'extra-23-open-tesla-reality-view-quality')" },
@@ -1816,7 +1816,7 @@ wheels = [
 
 [[package]]
 name = "otrv-native"
-version = "0.1.0"
+version = "0.2.0"
 source = { directory = "cpp" }
 
 [[package]]

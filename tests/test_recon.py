@@ -348,3 +348,22 @@ def test_sfm_keeps_incremental_model_when_global_retry_fails(tmp_path, monkeypat
     model = recon.sfm(work, global_mapper=False, rig=False)
     assert model == work / "sparse" / "0" and recon._registered(model) == 4
     assert not (work / "sparse_global").exists()
+
+
+def test_sfm_uses_radial_lens_model_by_default(tmp_path, monkeypatch):
+    work = tmp_path / "w"
+    (work / "images" / "front").mkdir(parents=True)
+    calls = []
+
+    def fake_sh(*args):
+        calls.append(args)
+        if args[1] == "mapper":
+            out = Path(args[args.index("--output_path") + 1]) / "0"
+            out.mkdir(parents=True)
+            (out / "images.bin").write_bytes(struct.pack("<Q", 1))
+
+    monkeypatch.setattr(recon, "sh", fake_sh)
+    recon.sfm(work, rig=False)
+    recon.sfm(work, rig=False, camera_model="OPENCV")
+    models = [c[c.index("--ImageReader.camera_model") + 1] for c in calls if c[1] == "feature_extractor"]
+    assert models == ["RADIAL", "OPENCV"]

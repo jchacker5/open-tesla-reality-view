@@ -19,6 +19,10 @@ from . import brush, gps_priors
 from .splats import CAM_HEIGHT_M
 
 GLOBAL_FALLBACK_FRAC = 0.6  # incremental models registering less than this share of images get a global retry
+# RADIAL (one focal length, square pixels, two radial terms) is the default: on small TeslaCam frames
+# OPENCV's separate fx/fy and tangential terms drift to unphysical values (fx/fy up to 3x apart on the
+# side cameras), which blurs the splat (docs/EXPERIMENTS.md).
+CAMERA_MODELS = ("RADIAL", "SIMPLE_RADIAL", "OPENCV")
 
 
 def sh(*args: str) -> None:
@@ -154,9 +158,11 @@ def sfm(
     rig: bool = True,
     gps_priors: bool = False,
     gps_sigma_m: float = 4.0,
+    camera_model: str = "RADIAL",
 ) -> Path:
     """Features -> rig-aware pairs -> mapping. With rig=True all cameras are tied together as one
-    rigid rig (approximate Tesla layout as a prior), which keeps all cameras in a single model."""
+    rigid rig (approximate Tesla layout as a prior), which keeps all cameras in a single model.
+    camera_model is COLMAP's lens model per camera (see CAMERA_MODELS)."""
     if gps_priors and global_mapper:
         raise SystemExit("--gps-priors uses COLMAP's pose_prior_mapper, which cannot be combined with --global-mapper")
     (work / "gps_priors.json").unlink(missing_ok=True)
@@ -171,7 +177,7 @@ def sfm(
         "--image_path",
         str(work / "images"),
         "--ImageReader.camera_model",
-        "OPENCV",
+        camera_model,
         "--ImageReader.single_camera_per_folder",
         "1",
         "--ImageReader.mask_path",

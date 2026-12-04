@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(otrv_core VERSION 0.1.0 LANGUAGES CXX)
+project(otrv_core VERSION 0.2.0 LANGUAGES CXX)
 
 # Open Tesla Reality View: C++ core.
 #   cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build && ctest --test-dir build

@@ -6,9 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
+- **Multi-clip stitching (`--stitch`):** stitch consecutive TeslaCam clips into longer windows (#30).
+- **GPS priors (`--gps-priors`):** feed SEI GPS telemetry into COLMAP `pose_prior_mapper` (#29).
+- **Cross-platform `visloc-rs` (`gsplat_photos`) backend** (#34).
+- **Coloured mesh export:** export coloured PLY/GLB mesh from cleaned splat (#33).
+- **Offline viewer & CSP hardening:** vendored three.js and Spark modules with stricter CSP (#28).
+- **Render & demo media:** Remotion cuts for `otrv render` and raw vs Difix docs media (#26), plus
+  white-car / 2025 Model Y hero chase renders and first real-footage georeferencing results (#35, #40).
 - `docs/EXPERIMENTS.md`: a log of what we tried, failures included, with stills, flip GIFs and the
-  scripts for each entry. `docs/HILL_CLIMB.md` now makes the write-up a step of the loop. The first
+  scripts for each entry (#39). `docs/HILL_CLIMB.md` now makes the write-up a step of the loop. The first
   entry tests LingBot-Map poses in place of COLMAP's, and it is not adopted: the splat is blurrier on
   the side and back cameras (LPIPS 0.513 against 0.418). The same run found a black frame
   that crashes Brush on every retry. The second entry tests SIFT + LightGlue features with COLMAP's global
@@ -22,31 +31,34 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - `otrv prep` now notices when a window fades to black between two drives (TeslaCam clips can
   hold one), and keeps the longest stretch without the fade, moving `start` if needed (`meta.json`
-  records both `requested_start` and the dropped frames under `fade`). On the demo clip the fade at
+  records both `requested_start` and the dropped frames under `fade`) (#41). On the demo clip the fade at
   14.3 s made COLMAP stop registering, made Brush crash on the black frame, and gave the global
   mapper a jump in the camera path.
 - `otrv recon` no longer trains on a fragment of the drive when COLMAP's incremental mapper breaks
   the window into many small models (common on small, low-texture TeslaCam frames, and which piece
   wins changes from run to run). When it registers under 60% of the images, recon retries with the
-  global mapper on the same matches and keeps whichever model registers more. On the demo clip
+  global mapper on the same matches and keeps whichever model registers more (#45). On the demo clip
   (frames 0-71): 42 of 432 images incremental, 432 of 432 after the retry.
 - Sharper splats from a more realistic lens model. COLMAP now fits each camera with `RADIAL` (one
   focal length, two radial distortion terms) instead of `OPENCV`, whose separate fx/fy drifted up to
-  3x apart on the 226x144 side cameras. With the global mapper on the demo clip: about 3x more points per
+  3x apart on the 226x144 side cameras (#43). With the global mapper on the demo clip: about 3x more points per
   image and LPIPS 0.473 -> 0.425 on the held-out views. `otrv recon --camera-model OPENCV` restores
   the old behaviour.
+- `otrv recon` keeps path ends in place when smoothing trajectories, fixing ~4% speed-scale bias (#36).
+- `otrv bench` rejects incomplete view coverage (#37).
 - `otrv render` on a fresh reconstruction stopped with "car.js is missing": it now installs the
-  viewer modules, car model and `features.json` the same way `otrv view` does.
+  viewer modules, car model and `features.json` the same way `otrv view` does (#24).
 - `otrv render --enhance` failed at model load after a Dependabot bump of `peft` (0.9.0 -> 0.22.0,
   which needs transformers 5.6+). The Difix pins are restored, Dependabot ignores them, and a test
-  guards them.
+  guards them (#25).
 - `otrv recon` stopped at random with Brush's "IO error while loading dataset: early eof", even
   though the same dataset loads fine on the next try. It now retries that load error (up to 3
-  times). Any other Brush error still stops the run straight away.
+  times). Any other Brush error still stops the run straight away (#38).
 - With a source-built Brush 1.x (`otrv setup-brush --from-source`), `otrv recon` trained and then
   reported "Brush exported nothing". Brush 1.x resolves a relative `--export-path` against the
   dataset's parent folder, so the splat landed in `work/<name>/work/<name>/splat`. recon now passes
-  an absolute path.
+  an absolute path (#38).
+- Hardened native rendering, media parsing, and ingestion integrity (#27).
 
 ## [0.1.0] - 2026-11-23
 
@@ -76,5 +88,6 @@ First public release.
 - Issues found in the first run on real footage (#9).
 - Ingest ignores macOS `._*` AppleDouble files (#8).
 
-[Unreleased]: https://github.com/jchacker5/open-tesla-reality-view/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jchacker5/open-tesla-reality-view/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jchacker5/open-tesla-reality-view/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jchacker5/open-tesla-reality-view/releases/tag/v0.1.0

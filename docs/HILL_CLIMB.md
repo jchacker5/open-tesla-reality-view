@@ -17,6 +17,11 @@ uv run otrv bench drive1 --note "baseline"
 uv run otrv bench drive1 --note "fps 3 -> 4"
 ```
 
+Then write the result up in [EXPERIMENTS.md](EXPERIMENTS.md), **whether it won or lost**. Save
+still comparisons, a flip GIF of the held-out views and the scripts first, before you clean
+`work/` (the steps are in that file). The ledger keeps the numbers, but only the write-up keeps
+the reason, and that stops the next person from re-running a dead end.
+
 `otrv bench` prints a results card and appends a JSON line to `work/ledger.jsonl` with:
 - per-camera registration;
 - sparse reprojection error;
@@ -157,6 +162,13 @@ otrv bench $N --note "v1 control (fps 3)"
 9. On Brush main: `--lpips-loss-weight 0.05` (its default there) vs 0. Not on v0.3.0: it aborts.
 
 Steps 2-6, 8 and 9 are `--skip-sfm` runs (~75 min each); step 1 adds SfM; step 7 takes seconds.
+After each step, add an entry to [EXPERIMENTS.md](EXPERIMENTS.md) with its stills and GIF, failures
+included.
+
+Already tried and not adopted: replacing COLMAP's poses with LingBot-Map's (blurrier side and back
+views; see [EXPERIMENTS.md](EXPERIMENTS.md#lingbot-map-poses-instead-of-colmap-2026-11-28)), and COLMAP's global mapper with SIFT + LightGlue matches, with the lens
+and rig either free or frozen (sharper front camera, worse side and back cameras; see
+[EXPERIMENTS.md](EXPERIMENTS.md#global-mapper-with-the-current-lens-and-rig-held-fixed-2026-11-29)).
 
 
 ### What the quality score establishes

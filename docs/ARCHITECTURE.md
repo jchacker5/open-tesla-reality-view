@@ -90,6 +90,14 @@ changes need a test on both sides and a CHANGELOG entry.
 6. **Shell out to best-in-class tools.** COLMAP (SfM), Brush (Metal splat training), ffmpeg and
    Chromium are invoked as subprocesses behind `doctor`-checked, version-pinned interfaces, not
    reimplemented.
+7. **The viewer never re-colours the splat.** `viewer/look.js` lights and finishes only the meshes
+   (car, shadows, ribbon). The splat renders alone into an 8-bit target exactly as Spark draws it on
+   screen (a pixel diff against a direct render is 0). The meshes render separately into a linear,
+   4x MSAA target with ambient occlusion (GTAO), bloom and ACES tone mapping in their own shaders.
+   They are lit by an environment map captured from the splat around the car and a world-fixed sun
+   with a soft shadow. A final pass composites the mesh layer over the splat, the same layering
+   `otrv render` uses for its overlay and splat layers. Slow machines step down from AO to direct
+   rendering before the pixel ratio drops.
 
 ## Quality and testing strategy
 

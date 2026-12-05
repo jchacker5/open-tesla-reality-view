@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Viewer look:** the car now sits in the reconstruction instead of looking pasted on top. New
+  `viewer/look.js`:
+  - an environment map captured from the splat around the car, over the clip's sky colours;
+  - a world-fixed sun with a soft shadow on the road, plus contact occlusion under the body;
+  - 4x MSAA, GTAO ambient occlusion and subtle bloom on lamps;
+  - ACES tone mapping applied only to the meshes.
+
+  The splat's pixels are unchanged (pixel diff 0), and `otrv render`'s overlay over its splat layer
+  now matches the full frame. Glass renders tinted instead of see-through. The car's heading
+  follows a smoothed spline, so turns no longer step at every keyframe. Chase and driver cams hold
+  about 60 fps at 1.5x pixel ratio on an M4, and slower machines drop AO first.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

@@ -272,6 +272,7 @@ def test_render_installs_viewer_modules(work, monkeypatch, tmp_path):
     assert not (vd / "car.js").exists()
     cli.main(["render", "a"])
     assert (vd / "car.js").read_bytes() == cli.viewer_file("car.js").read_bytes()
+    assert (vd / "look.js").read_bytes() == cli.viewer_file("look.js").read_bytes()
     assert json.loads((vd / "features.json").read_text())["model"] is False
 
 

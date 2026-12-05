@@ -388,8 +388,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: RENDER, pres
 // DPR capped at 1.5 (splat rendering is fill-rate bound); perfSample() below scales further under load
 const BASE_DPR = Math.min(devicePixelRatio || 1, 1.5);
 renderer.setPixelRatio(BASE_DPR);
-// AgX for the car's lit materials. Spark's splat shader never includes three's tone-mapping chunk,
-// so the reconstruction's colours pass through untouched (checked by pixel diff in testing).
+// Fallback only: look.js (below) moves tone mapping into the mesh materials and finishes the frame with
+// its own post chain. Spark's splat shader never tone-maps, so the reconstruction's colours pass through
+// untouched either way.
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.05;
 stage.prepend(renderer.domElement);
@@ -452,6 +453,7 @@ car.add(carApi.group);
 // with GLTFLoader (meshopt, Draco and KTX2 decoders from the same three release). Any failure keeps
 // the built-in car. The car stays hidden until this settles, so the built-in one never pops.
 let carCredit = "";
+let look = null; // set up below (look.js); declared first because the car model may finish loading before it
 const carLoaded = (async () => {
   try {
     if (!hasOptional("model")) return false;
@@ -471,6 +473,7 @@ const carLoaded = (async () => {
     car.remove(carApi.group);
     carApi = api; carBody = api.body;
     car.add(api.group);
+    look?.adoptCar(api.group);
     CAR.wheelR = api.dims.wheelR;
     carCredit = String(cfg.credit ?? "");
     window.otrvRender.credit = carCredit;
@@ -500,35 +503,34 @@ function setCarSignals({ brake = false, blinkL = false, blinkR = false, steer = 
   carApi.setSteer(steer);
   if (spin != null) carApi.setWheelSpin(spin);
 }
-// soft contact shadow: blurred rounded-rect gradient on a plane ~1 cm above the road
-function shadowTexture() {
-  const c = document.createElement("canvas");
-  c.width = 128; c.height = 256;
-  const g = c.getContext("2d");
-  g.filter = "blur(14px)";
-  g.fillStyle = "#000";
-  g.beginPath(); g.roundRect(30, 34, 68, 188, 26); g.fill();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 5.4),
-  new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, opacity: 0.78, depthWrite: false, toneMapped: false }));
-shadow.rotation.x = -Math.PI / 2;
-shadow.position.y = 0.01;
-shadow.renderOrder = 10; // after the splats (which don't write depth), so road splats can't cover it
-car.add(shadow);
 car.scale.setScalar(M);
 scene.add(car);
-// Lighting for the car only (splats are pre-lit and ignore three's lights): sky/ground fill, studio
-// reflections, and a key light that rides behind and above the camera so the car always reads.
-scene.add(new THREE.HemisphereLight(0xe4ecf6, 0x30302c, 1.1));
+// Lighting and finishing for the meshes (splats are pre-lit and ignore three's lights): look.js captures
+// an environment map from the splat around the car, adds a world-fixed sun with a soft shadow on the
+// road, and runs the post chain (MSAA, GTAO, bloom, ACES on the meshes only). Without look.js the
+// viewer falls back to the old studio lighting and a direct render.
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.85;
-const key = new THREE.DirectionalLight(0xfff6ec, 2.2);
-scene.add(key, key.target);
+const lookMod = await import("./look.js").catch((e) => ({ error: e }));
+if (!lookMod.error) {
+  look = await lookMod.createLook(THREE, { renderer, scene, camera, spark, car, M, UP, sky: path.sky, forward: frames[0].f, render: RENDER })
+    .catch((e) => { console.warn("look.js failed, using the plain renderer", e); return null; });
+} else console.warn("look.js is missing, using the plain renderer", lookMod.error);
+if (!look) {
+  renderer.toneMapping = THREE.AgXToneMapping;
+  scene.add(new THREE.HemisphereLight(0xe4ecf6, 0x30302c, 1.1));
+  const key = new THREE.DirectionalLight(0xfff6ec, 2.2);
+  scene.add(key, key.target);
+  look = { level: 0, maxLevel: 0, update() { // key light behind and above the camera so the car always reads
+    camera.updateMatrixWorld();
+    key.position.copy(camera.position).addScaledVector(UP, 4 * M).addScaledVector(camera.getWorldDirection(_v), -3 * M);
+    key.target.position.copy(car.position);
+  }, render() { look.update(); renderer.render(scene, camera); }, refreshEnv: async () => {}, adoptCar() {}, adoptOverlay() {}, setLevel() {}, setSize() {} };
+}
+look.adoptCar(carApi.group); // the built-in car, or the user's model if it already finished loading
+window.otrvLook = look; // test hook: quality level, targets
 
-// ---- recorded path: Catmull-Rom positions, slerped heading ----
+// ---- recorded path: Catmull-Rom positions and (smoothed) headings ----
 const CAM_HEIGHT = 1.4; // front camera height above road (m)
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const easeInOut = (u) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
@@ -539,7 +541,14 @@ function headingQuat(f, out = new THREE.Quaternion()) {
   const fwd = new THREE.Vector3().crossVectors(left, UP).normalize();
   return out.setFromRotationMatrix(_m4.makeBasis(left, UP, fwd));
 }
-for (const fr of frames) fr.q = headingQuat(fr.f);
+// Keyframe headings, lightly smoothed (binomial 1-4-6-4-1 over neighbours) to take the frame-to-frame
+// jitter of the SfM camera rotations out; poseAt interpolates them with the same Catmull-Rom spline as
+// the positions, so the turn rate changes continuously instead of stepping at every keyframe.
+{
+  const W = [1, 4, 6, 4, 1], n = frames.length;
+  const fs = frames.map((_, i) => W.reduce((acc, w, k) => acc.addScaledVector(frames[clamp(i + k - 2, 0, n - 1)].f, w), new THREE.Vector3()));
+  frames.forEach((fr, i) => { fr.fs = fs[i].addScaledVector(UP, -fs[i].dot(UP)).normalize(); fr.q = headingQuat(fr.fs); });
+}
 const T0 = frames[0].t, T1 = frames.at(-1).t;
 function segAt(t) {
   t = clamp(t, T0, T1);
@@ -559,7 +568,13 @@ function poseAt(t) {
     .addScaledVector(p1, 1.5 * k3 - 2.5 * k2 + 1)
     .addScaledVector(p2, -1.5 * k3 + 2 * k2 + 0.5 * k)
     .addScaledVector(p3, 0.5 * k3 - 0.5 * k2);
-  const q = frames[i - 1].q.clone().slerp(frames[i].q, k);
+  const F = (j) => frames[clamp(j, 0, frames.length - 1)].fs;
+  const fc = new THREE.Vector3()
+    .addScaledVector(F(i - 2), -0.5 * k3 + k2 - 0.5 * k)
+    .addScaledVector(F(i - 1), 1.5 * k3 - 2.5 * k2 + 1)
+    .addScaledVector(F(i), -1.5 * k3 + 2 * k2 + 0.5 * k)
+    .addScaledVector(F(i + 1), 0.5 * k3 - 0.5 * k2);
+  const q = fc.lengthSq() > 1e-12 ? headingQuat(fc.normalize()) : frames[i - 1].q.clone().slerp(frames[i].q, k);
   const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
   const road = p.clone().addScaledVector(UP, -CAM_HEIGHT * M);
   const carPos = road.clone().addScaledVector(f, -CAR.camZ * M); // the front camera sits ahead of the car centre
@@ -607,6 +622,7 @@ const ribbon = new THREE.Mesh(ribbonGeo, new THREE.MeshBasicMaterial({ vertexCol
 ribbon.renderOrder = 10;
 ribbon.frustumCulled = false;
 scene.add(ribbon);
+look.adoptOverlay(ribbon);
 const RIB_RGB = new THREE.Color(0x3d7bff);
 function updateRibbon(t) {
   const pos = ribbonGeo.attributes.position.array, col = ribbonGeo.attributes.color.array;
@@ -1063,6 +1079,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = orbitCam.aspect = w / h;
   camera.updateProjectionMatrix(); orbitCam.updateProjectionMatrix();
+  look.setSize();
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -1080,11 +1097,7 @@ function carVisibleFrom(cam) {
   const l = car.worldToLocal(_v.copy(cam.position));
   return !(Math.abs(l.x) < 1.15 && l.y < 1.9 && Math.abs(l.z) < 2.6);
 }
-function updateKeyLight() {
-  camera.updateMatrixWorld();
-  key.position.copy(camera.position).addScaledVector(UP, 4 * M).addScaledVector(camera.getWorldDirection(_v), -3 * M);
-  key.target.position.copy(car.position);
-}
+function updateKeyLight() { look.update(); }
 
 // =================================================================================================
 // ---- Drive mode: drive the white car freely around the reconstruction ----
@@ -1376,6 +1389,7 @@ const beams = (() => {
   car.add(m);
   return m;
 })();
+look.adoptOverlay(beams);
 function setHeadlights(on) { drive.headlights = on; beams.visible = on; carApi.setHeadlights(on); }
 
 // ---- input: keyboard (smoothed to analog), gamepad (standard mapping only), touch ----
@@ -1893,8 +1907,8 @@ window.__otrv = { THREE, scene, camera, car, controls, orbitCam, egoHole, splat,
 // Hysteresis: 2 s over budget (22 ms) lowers the pixel ratio 15 % (floor 55 %); 2 s comfortably under
 // (< 14 ms and frames at the display's pace) raises it 10 %.
 const PERF = { budget: 22, comfy: 14, hold: 2, floor: 0.55 };
-const perf = { scale: 1, cpu: 0, gpu: 0, load: 0, base: 0, interval: 0, over: 0, under: 0, n: 0, firsts: [] };
-function perfReset() { Object.assign(perf, { cpu: 0, gpu: 0, load: 0, base: 0, interval: 0, over: 0, under: 0, n: 0, firsts: [] }); }
+const perf = { scale: 1, cpu: 0, gpu: 0, load: 0, base: 0, interval: 0, over: 0, under: 0, n: 0, firsts: [], hitch: 0, lookHold: 0 };
+function perfReset() { Object.assign(perf, { cpu: 0, gpu: 0, load: 0, base: 0, interval: 0, over: 0, under: 0, n: 0, firsts: [], hitch: 0, lookHold: 0 }); }
 function perfSample(rdt, loadMs) { // rdt: seconds since the previous frame; loadMs: measured draw cost
   if (!(rdt > 0) || rdt > 0.25) return perf.scale; // hidden tabs and one-off hitches aren't load
   const ms = rdt * 1000;
@@ -1909,7 +1923,19 @@ function perfSample(rdt, loadMs) { // rdt: seconds since the previous frame; loa
   const under = perf.load < PERF.comfy && (!perf.base || perf.interval < perf.base * 1.25);
   perf.over = over ? perf.over + rdt : 0;
   perf.under = under ? perf.under + rdt : 0;
+  // share of recent frames that missed a vsync (~50-frame window): occasional 33 ms frames read as
+  // stutter long before the averages above move, so they step the look's quality down too
+  perf.hitch += ((perf.base > 0 && ms > perf.base * 1.6 ? 1 : 0) - perf.hitch) * 0.02;
+  perf.lookHold = Math.max(0, perf.lookHold - rdt);
   let next = perf.scale;
+  if (!RENDER && look.level > 1 && perf.lookHold === 0 && (perf.over > PERF.hold || perf.hitch > 0.04)) {
+    look.setLevel(look.level - 1); perf.over = 0; perf.hitch = 0; perf.lookHold = 30; // no climbing back for 30 s
+    return perf.scale;
+  }
+  if (!RENDER && perf.under > PERF.hold && perf.scale >= 1 && look.level < look.maxLevel && perf.lookHold === 0 && perf.hitch < 0.01) {
+    look.setLevel(look.level + 1); perf.under = 0; perf.lookHold = 4;
+    return perf.scale;
+  }
   if (perf.over > PERF.hold) next = Math.max(PERF.floor, perf.scale * 0.85);
   else if (perf.under > PERF.hold) next = Math.min(1, perf.scale * 1.1);
   if (next !== perf.scale) {
@@ -1922,7 +1948,7 @@ const glc = renderer.getContext();
 // draw one interactive frame: measure its cost, feed the recorder
 function drawFrame(rdt) {
   const t0 = performance.now();
-  renderer.render(scene, camera);
+  look.render();
   const cpu = performance.now() - t0;
   perf.cpu = cpu;
   if (++perf.n % 15 === 0) { glc.finish(); perf.gpu = performance.now() - t0; }
@@ -1931,7 +1957,7 @@ function drawFrame(rdt) {
 }
 // test hook: the live scale plus the controller, so it can be driven with synthetic frame timings
 window.otrvPerf = {
-  get scale() { return perf.scale; }, get load() { return perf.load; }, get base() { return perf.base; }, get interval() { return perf.interval; },
+  get scale() { return perf.scale; }, get level() { return look.level; }, get load() { return perf.load; }, get base() { return perf.base; }, get interval() { return perf.interval; },
   reset: perfReset, sample: perfSample, config: PERF,
 };
 function loop(now) {
@@ -1953,6 +1979,7 @@ function loop(now) {
 
   if (mode === "drive" && ready) {
     driveFrame(rdt);
+    look.refreshEnv(car.position, { hide: [ribbon] });
     car.visible = carSettled && carVisibleFrom(camera);
     ribbon.visible = false;
     updateKeyLight();
@@ -1963,6 +1990,7 @@ function loop(now) {
   const ps = poseAt(clock);
   placeCar(ps, clock);
   updateRibbon(clock);
+  if (ready && carSettled) look.refreshEnv(car.position, { hide: [ribbon] });
   updateCamera(ps, dt, rdt);
   car.visible = ready && carSettled && carVisibleFrom(camera);
   ribbon.visible = ready;
@@ -2054,15 +2082,21 @@ async function renderFrame(t, layer = "full", opts = {}) {
   renderer.setClearColor(0x000000, layer === "overlay" ? 0 : 1);
   updateKeyLight();
   hud(t);
+  if (overlay) { // the car's environment depends only on t: captured from the splat sorted for this spot
+    const vis = [spark.visible, splat.visible];
+    spark.visible = splat.visible = true;
+    await look.refreshEnv(car.position, { force: true, update: true, hide: [ribbon] });
+    [spark.visible, splat.visible] = vis;
+  }
   let frames = 0, stable = 0;
   if (splat.visible) {
     for (; frames < 240 && stable < 3; frames++) {
-      renderer.render(scene, camera);
+      look.render();
       await raf();
       stable = frames >= 2 && sparkSettled() ? stable + 1 : 0;
     }
   }
-  renderer.render(scene, camera);
+  look.render();
   renderer.getContext().finish();
   const { width, height } = renderer.domElement;
   return { t, layer, cam, width, height, sortFrames: frames };
@@ -2078,7 +2112,7 @@ if (RENDER) {
     frame: (t, layer, opts) => (renderBusy = renderBusy.then(() => renderFrame(t, layer, opts), () => renderFrame(t, layer, opts))),
   });
   const mapWait = Promise.race([mapBuilt, new Promise((r) => setTimeout(r, 8000))]); // offline: don't hang
-  Promise.all([sceneReady, carLoaded, mapWait]).then(async () => { await raf(); renderer.render(scene, camera); }).then(resolveReady, rejectReady);
+  Promise.all([sceneReady, carLoaded, mapWait]).then(async () => { await raf(); look.render(); }).then(resolveReady, rejectReady);
 } else {
   window.otrvRender.duration = DUR;
   window.otrvRender.frame = async () => { throw new Error("otrvRender.frame needs ?render=1"); };

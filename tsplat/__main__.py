@@ -59,7 +59,7 @@ WORK = Path("work")
 ROOT = Path(__file__).resolve().parent.parent
 
 
-VIEWER_FILES = ("index.html", "car.js")
+VIEWER_FILES = ("index.html", "car.js", "look.js")
 
 
 def viewer_html():

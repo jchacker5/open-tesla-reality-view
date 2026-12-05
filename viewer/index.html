@@ -1928,7 +1928,8 @@ function perfSample(rdt, loadMs) { // rdt: seconds since the previous frame; loa
   perf.hitch += ((perf.base > 0 && ms > perf.base * 1.6 ? 1 : 0) - perf.hitch) * 0.02;
   perf.lookHold = Math.max(0, perf.lookHold - rdt);
   let next = perf.scale;
-  if (!RENDER && look.level > 1 && perf.lookHold === 0 && (perf.over > PERF.hold || perf.hitch > 0.04)) {
+  // step the look down (no AO, then direct render) before giving up resolution
+  if (!RENDER && look.level > 0 && perf.lookHold === 0 && (perf.over > PERF.hold || perf.hitch > 0.04)) {
     look.setLevel(look.level - 1); perf.over = 0; perf.hitch = 0; perf.lookHold = 30; // no climbing back for 30 s
     return perf.scale;
   }

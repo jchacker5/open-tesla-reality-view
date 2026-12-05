@@ -84,7 +84,7 @@ function contactTexture(THREE) {
 }
 
 export async function createLook(THREE, opts) {
-  const { renderer, scene, camera, spark, car, M, UP, sky, render: RENDER = false } = opts;
+  const { renderer, scene, camera, spark, car, M, UP, sky } = opts;
   const look = { level: 0, maxLevel: 0, envReady: false };
 
   // ---- renderer: tone mapping moves into the materials, shadows on ----
@@ -151,6 +151,10 @@ export async function createLook(THREE, opts) {
   let envRT = null;
   const envAt = new THREE.Vector3(1e9, 0, 0);
   let envBusy = false, envClock = -1;
+  // while a capture is in flight (it awaits), the scene holds capture-only state: the sky background,
+  // no environment, Spark sorting paused. `live` keeps the real state so a frame drawn in between
+  // (the loop does not wait for the capture) still sees it
+  let live = null;
   scene.environmentIntensity = 1.15;
   look.refreshEnv = async (center, { force = false, update = false, hide = [] } = {}) => {
     if (envBusy) return;
@@ -163,6 +167,7 @@ export async function createLook(THREE, opts) {
     if (!update) spark.autoUpdate = false;
     const bg = scene.background, bgRot = scene.backgroundRotation.clone();
     const env = scene.environment;
+    live = { bg, bgRot, env, auto };
     try {
       scene.background = skyTex;
       scene.backgroundRotation.copy(skyRot);
@@ -171,17 +176,18 @@ export async function createLook(THREE, opts) {
       const cube = await spark.renderCubeMap({ scene, worldCenter: at, size: 96, near: 0.1 * M, far: 600 * M,
         hideObjects: [car, ...hide], update, filter: true });
       envRT = pmrem.fromCubemap(cube, envRT);
-      scene.environment = envRT.texture;
+      live.env = envRT.texture;
       envAt.copy(center); envClock = performance.now();
       look.envReady = true;
       look.envStats = { n: (look.envStats?.n ?? 0) + 1, ms: +(performance.now() - t0).toFixed(1) };
     } catch (e) {
       console.warn("look: environment capture failed, keeping the previous one", e);
-      scene.environment = env;
     } finally {
+      scene.environment = live.env;
       scene.background = bg;
       scene.backgroundRotation.copy(bgRot);
       spark.autoUpdate = auto;
+      live = null;
       envBusy = false;
     }
   };
@@ -268,6 +274,15 @@ export async function createLook(THREE, opts) {
   };
   const clear = new THREE.Color(), rawBg = new THREE.Color();
   look.render = () => {
+    if (!live) return renderLayers();
+    // mid-capture: swap the live state in for this draw only (synchronous, so the capture never sees it)
+    const cap = { bg: scene.background, bgRot: scene.backgroundRotation.clone(), env: scene.environment, auto: spark.autoUpdate };
+    scene.background = live.bg; scene.backgroundRotation.copy(live.bgRot); scene.environment = live.env; spark.autoUpdate = live.auto;
+    try { renderLayers(); } finally {
+      scene.background = cap.bg; scene.backgroundRotation.copy(cap.bgRot); scene.environment = cap.env; spark.autoUpdate = cap.auto;
+    }
+  };
+  const renderLayers = () => {
     look.update();
     const layers = camera.layers.mask;
     if (look.level === 0 || !quad) { // direct: everything in one pass (no AA, no AO, no bloom)

@@ -46,6 +46,8 @@ def evaluate(
     if views.keys() - set(CAMS):
         raise ValueError("unknown camera")
 
+    # Motion belongs to the shared landmark. Unsupported directions are view-specific.
+    static_ids, dynamic_ids = set(), set()
     reports, failures = {}, []
     for cam in CAMS:
         if cam not in views:
@@ -60,6 +62,11 @@ def evaluate(
         if view.static.keys() & (view.dynamic | view.unsupported) or view.dynamic & view.unsupported:
             raise ValueError(f"{cam}: overlapping labels")
 
+        if static_ids & view.dynamic or dynamic_ids & view.static.keys():
+            raise ValueError(f"{cam}: conflicting motion labels")
+        static_ids.update(view.static)
+        dynamic_ids.update(view.dynamic)
+
         errors = []
         artifacts = 0
         for key in view.static.keys() | view.dynamic:
@@ -70,13 +77,21 @@ def evaluate(
             x, y, z = landmarks[key]
             if not all(map(isfinite, (x, y, z))):
                 raise ValueError(f"{cam}: nonfinite landmark")
-            u, v, depth = matrix @ (x, y, z, 1)
-            if depth <= 0 or not view.inside(u / depth, v / depth):
+            with np.errstate(over="ignore", invalid="ignore"):
+                u, v, depth = matrix @ (x, y, z, 1)
+                if not all(map(isfinite, (u, v, depth))):
+                    raise ValueError(f"{cam}: nonfinite projection")
+                if depth <= 0:
+                    continue
+                pixel = (u / depth, v / depth)
+                if not all(map(isfinite, pixel)):
+                    raise ValueError(f"{cam}: nonfinite projection")
+            if not view.inside(*pixel):
                 continue
             if key in view.dynamic:
                 artifacts += 1
             else:
-                errors.append(dist((u / depth, v / depth), view.static[key]))
+                errors.append(dist(pixel, view.static[key]))
 
         observed = len(view.static)
         coverage = len(errors) / observed if observed else None

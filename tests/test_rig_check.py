@@ -82,3 +82,35 @@ def test_invalid_inputs(rig, error):
         views["convention"] = "w2c"
     with pytest.raises(ValueError):
         check(*rig)
+
+
+@pytest.mark.parametrize("field", ["metresPerUnit", "max_m", "max_deg", "t"])
+@pytest.mark.parametrize("bad", [True, np.bool_(True), "1", None, [1], np.array(1), 1 + 0j])
+def test_reject_non_numeric_scalars(rig, field, bad):
+    views, expected = rig
+    # Unit scale and three timestamps so True and (False, True, 2) would
+    # otherwise be indistinguishable from a valid, fully supported window.
+    views["metresPerUnit"] = 1
+    views["references"] = views["references"][:18]
+    for ref in views["references"]:
+        pose = np.array(ref["c2w"])
+        pose[:3, 3] *= 2.5
+        ref["c2w"] = pose.tolist()
+    limits = dict(max_m=1, max_deg=1)
+    assert check_rig(views, expected, **limits)["ok"]
+    if field == "t":
+        for ref in views["references"]:
+            ref["t"] = (False if bad is True else 0, bad, 2)[ref["t"]]
+    elif field == "metresPerUnit":
+        views[field] = bad
+    else:
+        limits[field] = bad
+    with pytest.raises(ValueError):
+        check_rig(views, expected, **limits)
+
+
+@pytest.mark.parametrize("bad", [True, "1"])
+def test_reject_coercible_pose_entries(rig, bad):
+    rig[0]["references"][0]["c2w"][3][3] = bad
+    with pytest.raises(ValueError):
+        check(*rig)

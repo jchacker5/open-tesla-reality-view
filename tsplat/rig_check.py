@@ -6,9 +6,17 @@ from scipy.spatial.transform import Rotation
 from .ingest import CAMS
 
 
+def _numeric(value):
+    # Reject bool (an int subclass), strings and arrays before coercion.
+    return type(value) in (int, float) or (isinstance(value, np.generic) and value.dtype.kind in "iuf")
+
+
 def _pose(value):
-    m = np.asarray(value, dtype=float)
-    if m.shape != (4, 4) or not np.isfinite(m).all() or not np.array_equal(m[3], [0, 0, 0, 1]):
+    raw = np.asarray(value, dtype=object)
+    if raw.shape != (4, 4) or not all(_numeric(x) for x in raw.flat):
+        raise ValueError("expected a numeric 4x4 pose")
+    m = raw.astype(float)
+    if not np.isfinite(m).all() or not np.array_equal(m[3], [0, 0, 0, 1]):
         raise ValueError("expected a finite homogeneous pose")
     r = m[:3, :3]
     # nvs-export rounds c2w entries to six decimal places.
@@ -30,6 +38,8 @@ def check_rig(views: dict, front_from_camera: dict, *, max_m: float, max_deg: fl
     if views["convention"] != "opencv c2w (x right, y down, z forward); intrinsics in pixels":
         raise ValueError("unsupported pose convention")
     scale = views["metresPerUnit"]
+    if not all(_numeric(x) for x in (scale, max_m, max_deg)):
+        raise ValueError("expected numeric scale and tolerances")
     if not np.isfinite([scale, max_m, max_deg]).all() or min(scale, max_m, max_deg) <= 0 or max_deg >= 180:
         raise ValueError("invalid metric scale or tolerances")
     if set(front_from_camera) != set(CAMS) - {"front"}:
@@ -38,7 +48,7 @@ def check_rig(views: dict, front_from_camera: dict, *, max_m: float, max_deg: fl
     frames = {}
     for ref in views["references"]:
         t, cam = ref["t"], ref["camera"]
-        if not np.isfinite(t) or cam not in CAMS:
+        if not _numeric(t) or not np.isfinite(t) or cam not in CAMS:
             raise ValueError("invalid time or camera")
         frame = frames.setdefault(t, {})
         if cam in frame:

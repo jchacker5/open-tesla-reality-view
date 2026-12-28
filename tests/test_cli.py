@@ -45,6 +45,8 @@ CLIPS = [
         (["suggest"], "run `otrv ingest` first"),
         (["prep", "x", "--name", "a"], "run `otrv ingest` first"),
         (["view", "a"], "run `otrv prep <clip> --name a` first"),
+        (["scene", "a"], "run `otrv prep <clip> --name a` first"),
+        (["reality", "a", "--skip-recon", "--skip-scene", "--no-view"], "run `otrv prep <clip> --name a` first"),
         (["bench", "a"], "run `otrv prep <clip> --name a` first"),
         (["nvs-export", "a"], "run `otrv prep <clip> --name a` first"),
         (["recon", "a"], "run `otrv prep <clip> --name a` first"),
@@ -54,7 +56,7 @@ def test_stage_guards(argv, hint):
     assert hint in run(*argv)
 
 
-@pytest.mark.parametrize("argv", [["view", "a"], ["bench", "a"], ["nvs-export", "a"]])
+@pytest.mark.parametrize("argv", [["view", "a"], ["bench", "a"], ["nvs-export", "a"], ["scene", "a"], ["map", "a"]])
 def test_guards_after_prep_point_to_recon(in_tmp, argv):
     (in_tmp / "work" / "a").mkdir(parents=True)
     (in_tmp / "work" / "a" / "meta.json").write_text("{}")
@@ -198,7 +200,18 @@ def test_install_viewer_copies_modules_and_user_model(tmp_path, monkeypatch):
     assert (vd / "vendor" / "spark" / "spark.module.min.js").is_file()
     assert (vd / "models" / "car.glb").read_bytes() == b"glTF"
 
-    assert json.loads((vd / "features.json").read_text()) == {"collision": False, "model": True, "sounds": []}
+    assert json.loads((vd / "features.json").read_text()) == {
+        "collision": False,
+        "model": True,
+        "sounds": [],
+        "road": False,
+        "actors": False,
+        "lights": False,
+        "signs": False,
+        "clay": False,
+        "fullmap": False,
+        "difix": False,
+    }
 
     monkeypatch.setenv("OTRV_MODELS", str(tmp_path / "none"))  # no model installed -> stale copy removed
     (vd / "collision.json").write_text("{}")
@@ -206,4 +219,15 @@ def test_install_viewer_copies_modules_and_user_model(tmp_path, monkeypatch):
     (vd / "sounds" / "horn.mp3").write_bytes(b"ID3")
     cli.install_viewer(vd)
     assert not (vd / "models").exists()
-    assert json.loads((vd / "features.json").read_text()) == {"collision": True, "model": False, "sounds": ["horn.mp3"]}
+    assert json.loads((vd / "features.json").read_text()) == {
+        "collision": True,
+        "model": False,
+        "sounds": ["horn.mp3"],
+        "road": False,
+        "actors": False,
+        "lights": False,
+        "signs": False,
+        "clay": False,
+        "fullmap": False,
+        "difix": False,
+    }

@@ -10,15 +10,15 @@ tested and shipped. For usage, see the [README](../README.md).
 | Rebuild a recorded drive as a 3D Gaussian splat you can replay and drive through | A live, in-car visualisation |
 | Run entirely on the owner's machine; footage never leaves it | Any cloud service, account or telemetry |
 | Work with the files the car already writes (`TeslaCam/`), 4- or 6-camera | Requiring calibration targets or extra sensors |
-| Every stage re-runnable on its own, with outputs on disk you can inspect | One opaque end-to-end command |
-| Measurable quality, so changes are judged by numbers ([HILL_CLIMB.md](HILL_CLIMB.md)) | Dynamic actors (moving cars are masked, not rebuilt) |
+| Every stage re-runnable on its own, with outputs on disk you can inspect | A required one-shot (`otrv reality` is an optional wrapper) |
+| Measurable quality, so changes are judged by numbers ([HILL_CLIMB.md](HILL_CLIMB.md)) | Rebuilding movers as their own splats (optional box shells are an overlay) |
 
 ## System overview
 
 ```
             ┌──────────── otrv CLI (tsplat/__main__.py) ─────────────┐    otrv studio (FastAPI, 127.0.0.1)
             │                                                        │    queues the same CLI as subprocesses
-TeslaCam/ ─▶ ingest ─▶ prep ─▶ recon ─▶ clean ─▶ collision ─▶ bench    │
+TeslaCam/ ─▶ ingest ─▶ prep ─▶ recon ─▶ clean ─▶ scene ─▶ collision ─▶ bench │
  (USB)       │         │        │                               │    │
              ▼         ▼        ▼                               ▼    │
           index.json  frames   COLMAP SfM (rig) ─▶ undistort    ledger.jsonl
@@ -32,7 +32,7 @@ TeslaCam/ ─▶ ingest ─▶ prep ─▶ recon ─▶ clean ─▶ collision �
 
 The pipeline is a chain of **idempotent stages that communicate only through files** in
 `work/<name>/`. Each stage validates its inputs, writes its outputs, and can be re-run alone
-(`otrv clean`, `otrv collision` and `otrv bench` re-run without retraining). The studio web app and
+(`otrv clean`, `otrv scene`, `otrv collision` and `otrv bench` re-run without retraining). The studio web app and
 CI both drive the same CLI, so there is one code path to test.
 
 ## Components
@@ -45,7 +45,8 @@ CI both drive the same CLI, so there is one code path to test.
 | Dataset prep | `prep.py`, `sky.py` | Sample frames, ego/mover/sky masks, rig prior, match pairs, viewer side-panel clips |
 | Reconstruction | `recon.py`, `brush.py`, `densify.py`, `colornorm.py`, `holdout.py` | COLMAP features → rig configurator → mapper → undistort → Brush training |
 | Post-processing | `clean.py`, `collision.py`, `splats.py`, `georef.py` | Prune and dehaze the splat, bake drive-mode collision, fit to GPS |
-| Evaluation | `bench.py`, `holdout.py` | Registration, reprojection, held-out PSNR/LPIPS, timings; gate and log every run |
+| Scene layer | `tsplat/scene/` | Optional road mesh, tracked vehicles, lights, signs, clay, full-map stitch ([SCENE.md](SCENE.md)) |
+| Evaluation | `bench.py`, `holdout.py`, `scene/flicker.py` | Registration, reprojection, held-out PSNR/LPIPS, timings; frame-flicker MAE |
 | Output | `serve.py`, `render.py`, `enhance.py`, `viewer/` | Local replay viewer, cinematic MP4 render, optional Difix clean-up |
 | Studio | `tsplat/studio/` | Local web app: sources, window picking, single-GPU FIFO build queue, live progress |
 | Native core | `cpp/` | C++20 SEI decoder and georeferencing, nanobind bindings, CLI (`otrv-sei`) |
@@ -63,6 +64,7 @@ CI both drive the same CLI, so there is one code path to test.
 | `viewer/path.json`, `viewer/telemetry.json`, `viewer/cams/` | prep / recon | view, render |
 | `viewer/collision.json` | collision | viewer drive mode |
 | `viewer/georef.json` | georef | viewer map |
+| `viewer/road.json`, `road.png`, `actors.json`, `lights.json`, `signs.json`, `clay.json`, `fullmap.json` | scene | viewer overlays (optional; skipped when missing) |
 | `metrics.json`, `timings.json`, `recon_args.json` | recon / bench | bench, studio |
 | `work/ledger.jsonl` | bench | hill-climb loop |
 

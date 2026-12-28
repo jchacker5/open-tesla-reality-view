@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Scene layer** (`otrv scene`): photographic road / shoulder mesh, tracked vehicle shells, traffic
+  lights, roadside signs, FSD-style clay overlay, sky-floater clean-up, and a per-run full-map JSON.
+  The viewer loads these when present (`features.json`). See [docs/SCENE.md](docs/SCENE.md).
+- **Viewer polish:** Splat / full / split / Difix toggle (Y), night mode (N), clay (G), cinematic
+  fly-through camera (6), glowing turn chevrons, tap-to-go on the road, Tesla-style HUD + camera strip.
+- **Full-drive map** (`otrv map`): stitch consecutive reconstructed windows into one persistent path.
+- **Flicker check** (`otrv flicker`): mean / p95 frame-to-frame MAE on a PNG sequence.
+- **Front vs chase compare** (`otrv compare`) and a one-shot `otrv reality` orchestrator (PROGRESS
+  lines for the optional Mac drag-and-drop launcher in `tools/RealityView/`).
+- `otrv clean --sky-floaters`: isolated pale hovering patches (shared with `otrv scene`).
+
+High-value algorithms (Hungarian tracking, HSV lights, colour-panel signs, corridor mesh, KDTree
+sky-floaters) were ported from the MIT `Spakeyvr/open-tesla-reality-view` `hw4-replay` branch into
+`tsplat/scene/` so they fit this repo. Full-map stitching, fly-through, flicker and clay are
+clean-room. Nothing was copied from PolyForm-licensed forks.
+
 ### Changed
 - **Viewer look:** the car now sits in the reconstruction instead of looking pasted on top. New
   `viewer/look.js`:

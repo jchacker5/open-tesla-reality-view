@@ -30,5 +30,8 @@ def test_look_addons_are_vendored_with_their_imports():
 
 
 def test_page_loads_look_module_and_install_copies_it():
-    assert "./look.js" in (VIEWER / "index.html").read_text()
-    assert "look.js" in cli.VIEWER_FILES
+    page = (VIEWER / "index.html").read_text()
+    assert "./look.js" in page
+    assert "./scene.js" in page
+    assert "look.js" in cli.VIEWER_FILES and "scene.js" in cli.VIEWER_FILES
+    assert (VIEWER / "scene.js").is_file()

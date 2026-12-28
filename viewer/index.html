@@ -128,6 +128,13 @@
   .errCard code { font: 12px var(--mono); background: #1a1d23; padding: 1px 5px; border-radius: 4px; color: var(--text); }
   .btns { flex-wrap: wrap; }
   .app.noui .camsShow, .app.clean .camsShow { display: none; }
+  .app.night { --bg: #02050c; --panel: #070d16; --line: #1a2433; }
+  .app.night .hud .speed { text-shadow: 0 0 22px rgba(80, 170, 255, .55); }
+  .hud .speed { font-weight: 200; letter-spacing: -0.04em; }
+  video.difixPane { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; background: #000; display: none; }
+  .app.split video.difixPane, .app.difix video.difixPane { display: block; }
+  .app.split video.difixPane { left: 50%; width: 50%; }
+  .app.noui .hud { opacity: .92; }
   @media (max-width: 820px) {
     body { overflow: auto; }
     .cams { grid-template-rows: none; grid-auto-rows: auto; overflow: visible; }
@@ -220,6 +227,7 @@
         </div>
         <div class="credit" id="credit" hidden></div>
         <div class="meta" id="meta"><div class="date" id="date"></div><div id="metaSub"></div></div>
+        <video id="difixVid" class="difixPane" muted playsinline hidden></video>
       </div>
     </div>
     <div class="bar" id="bar">
@@ -237,7 +245,12 @@
         <button id="mDriver" title="Driver view (2)" aria-label="Driver view" aria-pressed="false">driver</button>
         <button id="mFree" title="Free orbit: drag to orbit, right-drag or Shift-drag to pan, wheel to zoom (3)" aria-label="Free orbit camera" aria-pressed="false">free</button>
         <button id="mDrone" title="Drone: high behind the car, over the street map (5)" aria-label="Drone camera" aria-pressed="false">drone</button>
+        <button id="mFly" title="Cinematic fly-through along the reconstructed corridor (6)" aria-label="Fly-through camera" aria-pressed="false">fly</button>
         <button id="mDrive" class="primary" title="Drive the car yourself (4 / gamepad Start)" aria-label="Drive mode" aria-pressed="false">DRIVE</button>
+        <button id="layerBtn" title="Cycle Splat / full / split / Difix (Y)" aria-label="View layer">full</button>
+        <button id="nightBtn" title="Night mode (N)" aria-label="Night mode" aria-pressed="false">night</button>
+        <button id="clayBtn" title="FSD-style clay overlay (G)" aria-label="Clay mode" aria-pressed="false">clay</button>
+        <button id="fullMapBtn" title="Persistent full-drive map" aria-label="Full map" aria-pressed="false" hidden>full map</button>
         <button id="share" title="Copy a link to this moment" aria-label="Copy a link to this moment">link</button>
         <button id="record" title="Record the 3D view to a .webm file" aria-label="Record video" aria-pressed="false">rec</button>
         <button id="mapBtn" title="Street map under the drive (loads tiles from Esri)" aria-label="Street map" aria-pressed="false" hidden>map</button>
@@ -306,9 +319,9 @@ if (location.protocol === "file:") {
     "In the viewer folder run <code>python3 -m http.server 8000</code> and open <code>http://localhost:8000</code>.");
   await halt();
 }
-// features.json (written by `otrv view`) lists which OPTIONAL files exist: { collision: bool,
-// model: bool, sounds: ["horn.mp3", ...] }. With it the page requests only those (no 404 noise);
-// without it (any other static server) each optional file is probed.
+// features.json (written by `otrv view`) lists which OPTIONAL files exist: { collision, model,
+// sounds, road, actors, lights, signs, clay, fullmap, difix }. With it the page requests only
+// those (no 404 noise); without it (any other static server) each optional file is probed.
 const [path, tel, plyHead, FEATURES] = await Promise.all([
   fetch("path.json").then(async (r) => (r.ok ? r.json() : { missing: r.status }), (e) => ({ missing: String(e) })).catch((e) => ({ broken: String(e) })),
   fetch("telemetry.json").then((r) => (r.ok ? r.json() : []), () => []).catch(() => []),
@@ -454,6 +467,7 @@ car.add(carApi.group);
 // the built-in car. The car stays hidden until this settles, so the built-in one never pops.
 let carCredit = "";
 let look = null; // set up below (look.js); declared first because the car model may finish loading before it
+let sceneApi = null;
 const carLoaded = (async () => {
   try {
     if (!hasOptional("model")) return false;
@@ -654,6 +668,7 @@ const CHASE = { back: 7.2, up: 2.7, ahead: 4.5, aim: 0.6, fov: 45, halfLife: 0.3
 const DRIVER = { fov: 60 };
 // Drone: Tesla "Reality View"-style high rear view, 11 m back, 8 m up, aiming 2.5 m ahead at 0.8 m
 const DRONE = { back: 11, up: 8, ahead: 2.5, aim: 0.8, fov: 48 };
+const FLY = { back: 4, up: 22, ahead: 18, aim: -2.5, fov: 52 };
 const newPose = () => ({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 45 });
 function lookPose(out, eye, target, fov) {
   out.pos.copy(eye);
@@ -755,7 +770,7 @@ function setMode(m) {
   intro = null;
   const prev = mode;
   mode = m;
-  for (const [id, n] of [["mChase", "chase"], ["mDriver", "driver"], ["mFree", "free"], ["mDrone", "drone"], ["mDrive", "drive"]]) {
+  for (const [id, n] of [["mChase", "chase"], ["mDriver", "driver"], ["mFree", "free"], ["mDrone", "drone"], ["mFly", "fly"], ["mDrive", "drive"]]) {
     $(id).classList.toggle("on", n === m);
     $(id).setAttribute("aria-pressed", String(n === m));
   }
@@ -767,7 +782,7 @@ function setMode(m) {
   if (prev === "drive") driveExit();
   if (m === "drive") driveEnter();
   if (m === "free") { const ps = poseAt(clock); placeFree(ps.carPos, ps.f, false); }
-  showMinimap(m === "drive" || m === "drone");
+  showMinimap(m === "drive" || m === "drone" || m === "fly");
   resetView(false);
 }
 function resetView(recentre = true) {
@@ -778,6 +793,7 @@ $("mChase").onclick = () => setMode("chase");
 $("mDriver").onclick = () => setMode("driver");
 $("mFree").onclick = () => setMode("free");
 $("mDrone").onclick = () => setMode("drone");
+$("mFly").onclick = () => setMode("fly");
 $("mDrive").onclick = () => setMode(mode === "drive" ? "chase" : "drive");
 renderer.domElement.style.touchAction = "pan-y"; // OrbitControls forces "none" on construction
 
@@ -819,6 +835,7 @@ const modePose = newPose(), tmpPose = newPose();
 function computeModePose(ps) {
   if (mode === "chase") return chasePose(modePose, ps.carPos, chaseSpring.f);
   if (mode === "drone") return chasePose(modePose, ps.carPos, chaseSpring.f, DRONE);
+  if (mode === "fly") return chasePose(modePose, ps.carPos, chaseSpring.f, FLY);
   if (mode === "rig") return rigPose(modePose, ps);
   if (mode === "driver") return driverPose(modePose, ps);
   modePose.pos.copy(orbitCam.position); modePose.quat.copy(orbitCam.quaternion); modePose.fov = 50;
@@ -887,6 +904,10 @@ addEventListener("keydown", (e) => {
     case "Digit3": setMode("free"); break;
     case "Digit4": setMode(drv ? "chase" : "drive"); break;
     case "Digit5": setMode("drone"); break;
+    case "Digit6": setMode("fly"); break;
+    case "KeyN": sceneApi?.setNight(!sceneApi.night); app.classList.toggle("night", sceneApi?.night); $("nightBtn").classList.toggle("on", !!sceneApi?.night); $("nightBtn").setAttribute("aria-pressed", String(!!sceneApi?.night)); break;
+    case "KeyG": sceneApi?.setClay(!sceneApi.clay); $("clayBtn").classList.toggle("on", !!sceneApi?.clay); $("clayBtn").setAttribute("aria-pressed", String(!!sceneApi?.clay)); break;
+    case "KeyY": cycleLayer(); break;
     case "KeyU": setUi(!uiOn); break;
     case "KeyF": if (document.fullscreenElement) document.exitFullscreen?.(); else $("stage").requestFullscreen?.().catch(() => {}); break;
     case "KeyM": sound.toggleMute(); break;
@@ -981,7 +1002,7 @@ sceneReady.then(() => {
   const cam = HASH.get("cam"), t = parseFloat(HASH.get("t"));
   // #cam=chase|driver|free|drone|drive (Studio's "Drive" button links to #cam=drive)
   if (Number.isFinite(t)) seek(t);
-  if (["chase", "driver", "free", "drone", "drive"].includes(cam)) { setMode(cam); blend = null; }
+  if (["chase", "driver", "free", "drone", "fly", "drive"].includes(cam)) { setMode(cam); blend = null; }
   if (cam === "drive") return; // straight into drive mode: no replay autoplay, no intro
   if (!REDUCED_MOTION) setPlaying(true);
   if (!REDUCED_MOTION && Q.get("intro") !== "0" && !HASH.has("t") && !HASH.has("cam")) intro = { t: 0 };
@@ -1450,7 +1471,30 @@ addEventListener("gamepadconnected", (e) => {
 addEventListener("gamepaddisconnected", () => { if (![...(navigator.getGamepads?.() ?? [])].some(Boolean)) $("padChip").hidden = true; });
 function cycleCamera() {
   if (mode === "drive") { drive.cam = drive.cam === "chase" ? "hood" : "chase"; startBlend(0.5); return; }
-  setMode({ chase: "drone", drone: "driver", driver: "free", free: "chase", rig: "chase" }[mode] ?? "chase");
+  setMode({ chase: "drone", drone: "fly", fly: "driver", driver: "free", free: "chase", rig: "chase" }[mode] ?? "chase");
+}
+const LAYERS = ["full", "splat", "split", "difix"];
+function cycleLayer() {
+  const next = LAYERS[(LAYERS.indexOf(sceneApi?.layer ?? "full") + 1) % LAYERS.length];
+  setViewLayer(next);
+}
+function setViewLayer(name) {
+  sceneApi?.setLayer(name);
+  app.classList.toggle("split", name === "split");
+  app.classList.toggle("difix", name === "difix");
+  $("layerBtn").textContent = name;
+  $("layerBtn").setAttribute("aria-label", `View layer: ${name}`);
+  const vid = $("difixVid");
+  if ((name === "split" || name === "difix") && sceneApi?.has.difix) {
+    vid.src = "difix.mp4";
+    vid.hidden = false;
+    vid.currentTime = clock;
+    if (playing) vid.play().catch(() => {});
+  } else {
+    vid.pause();
+    vid.hidden = true;
+  }
+  if (name === "difix" && !sceneApi?.has.difix) toast("No Difix movie yet — copy one to viewer/difix.mp4 after `otrv render --enhance`");
 }
 // touch controls (shown in drive mode on coarse pointers): left joystick steers, right buttons drive
 {
@@ -1898,7 +1942,37 @@ const sound = (() => {
   return { horn, update, impact, toggleMute, get ready() { return !!ctx; } };
 })();
 $("mute").onclick = () => sound.toggleMute();
-window.__otrv = { THREE, scene, camera, car, controls, orbitCam, egoHole, splat, spark, rendererRef: renderer, M, UP, view, poseAt, setMode, seek, get carApi() { return carApi; }, get mapLayer() { return mapLayer; }, get GEO() { return GEO; }, get perf() { return perf; }, get rec() { return rec; } }; // debug handle (tests)
+{
+  let down = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!down || e.button) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (Math.hypot(dx, dy) < 5 && performance.now() - down.t < 400) sceneApi?.tap(e.clientX, e.clientY);
+    down = null;
+  });
+}
+$("nightBtn").onclick = () => { sceneApi?.setNight(!sceneApi.night); app.classList.toggle("night", !!sceneApi?.night); $("nightBtn").classList.toggle("on", !!sceneApi?.night); $("nightBtn").setAttribute("aria-pressed", String(!!sceneApi?.night)); };
+$("clayBtn").onclick = () => { sceneApi?.setClay(!sceneApi.clay); $("clayBtn").classList.toggle("on", !!sceneApi?.clay); $("clayBtn").setAttribute("aria-pressed", String(!!sceneApi?.clay)); };
+$("layerBtn").onclick = () => cycleLayer();
+$("fullMapBtn").onclick = () => {
+  sceneApi?.setFullMap(!sceneApi.fullMap);
+  $("fullMapBtn").classList.toggle("on", !!sceneApi?.fullMap);
+  $("fullMapBtn").setAttribute("aria-pressed", String(!!sceneApi?.fullMap));
+};
+{
+  const sceneMod = await import("./scene.js").catch((e) => { console.warn("scene.js missing", e); return null; });
+  sceneApi = sceneMod
+    ? await sceneMod.attachScene(THREE, {
+        scene, camera, renderer, look, M, UP, features: FEATURES, frames, seek, toast, car, ribbon, splat, spark,
+      }).catch((e) => { console.warn("scene layer skipped", e); return null; })
+    : null;
+}
+if (sceneApi?.has.fullmap) $("fullMapBtn").hidden = false;
+if (sceneApi && !(sceneApi.has.road || sceneApi.has.actors || sceneApi.has.clay)) {
+  $("clayBtn").hidden = true;
+}
+window.__otrv = { THREE, scene, camera, car, controls, orbitCam, egoHole, splat, spark, rendererRef: renderer, M, UP, view, poseAt, setMode, seek, get sceneApi() { return sceneApi; }, get carApi() { return carApi; }, get mapLayer() { return mapLayer; }, get GEO() { return GEO; }, get perf() { return perf; }, get rec() { return rec; } }; // debug handle (tests)
 // ---- adaptive resolution ----
 // Driven by what drawing actually costs, not by the rAF interval (a 30 Hz cap, Low Power Mode or a
 // 120 Hz display would be misread as load): every frame times renderer.render() on the CPU, and every
@@ -1997,7 +2071,10 @@ function loop(now) {
   ribbon.visible = ready;
   updateKeyLight();
   hud(clock);
-  updateUnderlay(rdt, mode === "drone");
+  sceneApi?.update(clock, telAt(clock));
+  const dv = $("difixVid");
+  if (!dv.hidden && Math.abs((dv.currentTime || 0) - clock) > 0.25) dv.currentTime = clock;
+  updateUnderlay(rdt, mode === "drone" || mode === "fly");
   updateMapAttr();
   if (mode === "drone" && (mmFrame = (mmFrame + 1) % 3) === 0) {
     const g = toGround(ps.carPos);
@@ -2050,7 +2127,7 @@ function sparkSettled() {
   return !spark.sorting && !spark.sortDirty && spark.sortedCenter.distanceTo(_v) < 1e-6 + 1e-4 * M && spark.display === spark.current;
 }
 let renderBusy = Promise.resolve();
-const RENDER_CAMS = ["chase", "driver", "free", "drone"];
+const RENDER_CAMS = ["chase", "driver", "free", "drone", "fly"];
 async function renderFrame(t, layer = "full", opts = {}) {
   const cam = (typeof opts === "string" ? opts : opts?.cam) ?? "chase"; // { cam } or a bare cam string
   if (!["splat", "overlay", "full"].includes(layer)) throw new Error(`otrvRender: unknown layer "${layer}"`);
@@ -2070,7 +2147,7 @@ async function renderFrame(t, layer = "full", opts = {}) {
     const left = _v2.crossVectors(UP, ps.f).normalize();
     const eye = ps.carPos.clone().addScaledVector(ps.f, 5.2 * M).addScaledVector(left, 4.6 * M).addScaledVector(UP, 2.1 * M);
     lookPose(modePose, eye, ps.carPos.clone().addScaledVector(UP, 0.8 * M), 50);
-  } else { settleChaseSpring(t); chasePose(modePose, ps.carPos, chaseSpring.f, cam === "drone" ? DRONE : CHASE); }
+  } else { settleChaseSpring(t); chasePose(modePose, ps.carPos, chaseSpring.f, cam === "fly" ? FLY : cam === "drone" ? DRONE : CHASE); }
   if (mapLayer.underlay) { mapLayer.underlay.material.opacity = 0.9; mapLayer.underlay.visible = mapOn && cam === "drone" && layer !== "overlay"; }
   applyPose(modePose);
   camera.updateMatrixWorld();

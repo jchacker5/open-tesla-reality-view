@@ -44,9 +44,10 @@ public. [Follow the build thread](https://x.com/Joedefendre/status/2124615749792
   people can be masked with YOLO segmentation so they don't leave smears.
 - **Gaussian splat training on your Mac's GPU** with [Brush](https://github.com/ArthurBrussee/brush)
   (Metal).
-- **Replay viewer** ([Spark](https://sparkjs.dev) + three.js): chase, driver, drone and free-fly
-  cameras, the raw camera feeds synced on the side, a telemetry HUD, a GPS street map, and a
-  drive mode where you take the wheel inside the reconstruction (keyboard, gamepad or touch).
+- **Replay viewer** ([Spark](https://sparkjs.dev) + three.js): chase, driver, drone, fly-through and
+  free-fly cameras, the raw camera feeds synced on the side, a Tesla-style telemetry HUD, a GPS
+  street map, optional road mesh / vehicles / clay overlay, and a drive mode where you take the
+  wheel inside the reconstruction (keyboard, gamepad or touch).
 - **Telemetry** decoded from the SEI metadata in every clip (firmware 2025.44.25+), following
   [teslamotors/dashcam](https://github.com/teslamotors/dashcam): speed, gear, steering, brake, turn
   signals, Autopilot state, GPS. No protobuf dependency: the decoder is pure Python, or C++ when
@@ -184,6 +185,9 @@ TeslaCam/ ──ingest──▶ index.json ──prep──▶ frames · masks �
 | `recon` | COLMAP features → rig configurator → mapper → undistort → Brush training → prune/dehaze → drive-mode collision grids, plus the trajectory with real-world scale from telemetry speed |
 | `clean` / `collision` | re-run the post-train clean-up or the collision bake without retraining |
 | `view` | local server with byte-range support, so the synced videos can seek (offline; vendored three.js/Spark) |
+| `scene` | optional post-recon layer: photographic road, tracked vehicles, lights, signs, clay, sky-floaters ([docs/SCENE.md](docs/SCENE.md)) |
+| `map` / `flicker` / `compare` | stitch consecutive windows; measure frame flicker; side-by-side front vs chase |
+| `reality` | one-shot wrapper (prep / recon / scene) that prints `PROGRESS` lines for the Mac launcher |
 | `render` | drive the viewer's render mode in headless Chromium, capture splat and overlay layers per frame, optionally clean up with Difix and stabilise, composite, encode H.264; see [docs/RENDER.md](docs/RENDER.md) |
 | `nvs-export` | posed frames + chase-cam target poses for a novel-view diffusion model |
 | `studio` | local web app over all of the above: sources, drives, window picking, a build queue with live progress, gallery ([docs/STUDIO.md](docs/STUDIO.md)) |
@@ -199,9 +203,10 @@ folder that holds `scene.ply` and `path.json` (`otrv view` does this) and open i
 | Key | Action | Key | Action |
 |---|---|---|---|
 | `Space` | play / pause (handbrake while driving) | `←` `→` | ∓2 s (steer while driving) |
-| `1` `2` `3` | chase, driver, free camera | `5` | drone camera over the street map |
+| `1` `2` `3` | chase, driver, free camera | `5` / `6` | drone / cinematic fly-through |
 | `4` | **drive** the car yourself | `R` / double-click | reset the view |
 | `U` | hide the UI | `F` / `M` | fullscreen / mute |
+| `Y` | splat / full / split / Difix | `N` / `G` | night mode / clay overlay |
 
 - **Cameras.** Drag to orbit and wheel or pinch to zoom; follow cameras spring back after 2 s.
   In free mode, right-drag, Shift-drag or two fingers pan.
@@ -223,7 +228,9 @@ folder that holds `scene.ply` and `path.json` (`otrv view` does this) and open i
   camera. It is off by default because tile requests reveal the drive's approximate location to
   Esri, and the viewer says so the first time you turn it on. `?map=0` forces it off.
 - **Camera column.** Click a camera tile to see the reconstruction from that camera's position on
-  the car. `C` or `hide` collapses the column.
+  the car. `C` or `hide` collapses the column. Click the reconstructed road to seek there (tap-to-go).
+- **Scene layer.** After `otrv scene`, the viewer can show a photographic road mesh, tracked
+  vehicles, traffic lights, clay mode and a stitched full-drive path. See [docs/SCENE.md](docs/SCENE.md).
 - **Sharing.** `link` copies a `#t=…&cam=…` deep link, `rec` records the 3D view to a `.webm`
   file. Use `?ui=0`, `?clean=1` and `?aspect=9:16` for clean recordings. `?render=1` exposes
   `window.otrvRender` for frame-exact offline rendering (see the comment block in `index.html`).
@@ -252,10 +259,10 @@ Tesla's own visualisation. Where it falls short today:
 
 ## Roadmap
 
-- [ ] Dynamic actors: moving cars and buses as their own splats (drivestudio / OmniRe, CUDA)
+- [x] Tracked movers as 3D shells (optional `otrv scene`; full splat actors still CUDA / later)
 - [ ] Linux + CUDA training backend ([gsplat](https://github.com/nerfstudio-project/gsplat))
 - [ ] Generative clean-up pass with ViewNeXt once its weights are public
-- [ ] Multi-clip stitching for longer drives
+- [x] Multi-window persistent map (`otrv map`; clip stitching in prep is separate)
 - [x] Video render of a camera path (`otrv render`)
 - [ ] Export: share-able web build
 - [ ] Windows support

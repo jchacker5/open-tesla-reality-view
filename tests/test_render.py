@@ -52,7 +52,7 @@ def test_viewer_url_carries_the_contract():
     url = render.viewer_url(1234, "9:16")
     assert url.startswith("http://127.0.0.1:1234/index.html?") and "render=1" in url
     assert "aspect=9%3A16" in url and "cam" not in url  # the camera goes to frame(), not the URL
-    assert render.CAMS == ("chase", "driver", "free", "drone")
+    assert render.CAMS == ("chase", "driver", "free", "drone", "fly")
 
 
 def test_chromium_args():

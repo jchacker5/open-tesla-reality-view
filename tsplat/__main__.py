@@ -11,6 +11,7 @@ otrv recon drive1                          COLMAP -> Brush training -> chase pat
 otrv clean drive1                          re-run the post-train prune + dehaze with other thresholds
 otrv collision drive1                      re-bake drive mode's ground + wall grids (recon does it too)
 otrv view drive1                           open the replay viewer
+otrv scene drive1                          optional road mesh, vehicles, lights, signs, clay overlay
 otrv render drive1                         cinematic MP4 of the replay (optional AI clean-up)
 otrv studio                                the same steps as a local web app (needs `uv sync --extra studio`)
 """
@@ -47,6 +48,7 @@ from . import (
     prep,
     recon,
     render,
+    scene,
     serve,
     sky,
     snapshot,
@@ -59,7 +61,7 @@ WORK = Path("work")
 ROOT = Path(__file__).resolve().parent.parent
 
 
-VIEWER_FILES = ("index.html", "car.js", "look.js")
+VIEWER_FILES = ("index.html", "car.js", "look.js", "scene.js")
 
 
 def viewer_html():
@@ -121,6 +123,13 @@ def write_viewer_features(vd: Path) -> None:
         "collision": (vd / "collision.json").is_file(),
         "model": (vd / "models" / "car.json").is_file(),
         "sounds": sounds,
+        "road": (vd / "road.json").is_file(),
+        "actors": (vd / "actors.json").is_file(),
+        "lights": (vd / "lights.json").is_file(),
+        "signs": (vd / "signs.json").is_file(),
+        "clay": (vd / "clay.json").is_file(),
+        "fullmap": (vd / "fullmap.json").is_file(),
+        "difix": (vd / "difix.mp4").is_file(),
     }
     (vd / "features.json").write_text(json.dumps(features))
 
@@ -209,6 +218,11 @@ def add_clean_args(a: argparse.ArgumentParser) -> None:
     a.add_argument("--sky-fog-m", type=float, default=r.sky_fog_m, help="see --dehaze-sky (metres)")
     a.add_argument("--sky-fog-saturation", type=float, default=r.sky_fog_saturation, help="see --dehaze-sky")
     a.add_argument("--sky-fog-brightness", type=float, default=r.sky_fog_brightness, help="see --dehaze-sky")
+    a.add_argument(
+        "--sky-floaters",
+        action="store_true",
+        help="drop isolated pale patches hovering near the road; also run by `otrv scene`",
+    )
 
 
 def clean_rules(args, sky_mode: str | None) -> clean.Rules:
@@ -227,6 +241,7 @@ def clean_rules(args, sky_mode: str | None) -> clean.Rules:
         sky_fog_m=args.sky_fog_m,
         sky_fog_saturation=args.sky_fog_saturation,
         sky_fog_brightness=args.sky_fog_brightness,
+        sky_floaters=getattr(args, "sky_floaters", False),
     )
 
 
@@ -470,6 +485,66 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--corridor", type=float, default=12.0, help="corridor half-width around the path, metres")
     a.add_argument("--metres", action="store_true", help="scale vertices to metres relative to road start")
     a.add_argument("--source", choices=("auto", "splat", "visloc"), default="auto", help="mesh source")
+
+    a = cmd(
+        "scene",
+        "optional post-recon layer: photographic road mesh, tracked vehicles, traffic lights, signs, "
+        "clay overlay and sky-floater clean-up (writes JSON the viewer loads when present)",
+    )
+    a.add_argument("name", help="run name")
+    a.add_argument("--no-road", dest="road", action="store_false", help="skip the textured road / shoulder mesh")
+    a.add_argument("--no-vehicles", dest="vehicles", action="store_false", help="skip tracked vehicle shells")
+    a.add_argument("--no-lights", dest="lights", action="store_false", help="skip traffic-light heads")
+    a.add_argument("--no-signs", dest="signs", action="store_false", help="skip roadside sign planes")
+    a.add_argument("--no-clay", dest="clay", action="store_false", help="skip the FSD-style clay overlay")
+    a.add_argument("--no-floaters", dest="floaters", action="store_false", help="skip sky-floater isolation")
+    a.add_argument("--no-fullmap", dest="fullmap", action="store_false", help="skip writing viewer/fullmap.json")
+    a.add_argument("--detections", type=Path, help="detections JSON (default: work/<name>/detections.json)")
+    a.add_argument("--half-width", type=float, default=3.7, help="driving-lane half-width, metres")
+    a.add_argument("--shoulder", type=float, default=1.8, help="shoulder width each side, metres")
+
+    a = cmd(
+        "map",
+        "stitch consecutive reconstructed windows into one persistent full-drive map (viewer/fullmap.json)",
+    )
+    a.add_argument("name", nargs="+", help="run names in drive order")
+    a.add_argument("-o", "--out", type=Path, help="output JSON (default: work/<first>/viewer/fullmap.json)")
+
+    a = cmd(
+        "flicker",
+        "measure frame-to-frame flicker (mean absolute difference) on a rendered PNG sequence",
+    )
+    a.add_argument("target", help="run name (looks in work/<name>/render) or a folder of PNG frames")
+    a.add_argument("--pattern", default="*.png", help="glob inside the folder")
+
+    a = cmd(
+        "compare",
+        "side-by-side front-camera vs 3D chase stills (or an MP4 when ffmpeg is available)",
+    )
+    a.add_argument("name", help="run name")
+    a.add_argument(
+        "--chase",
+        type=Path,
+        help="folder of chase-cam PNGs (default: work/<name>/render/overlay, then render/splat)",
+    )
+    a.add_argument("-o", "--out", type=Path, help="output PNG or MP4 (default: work/<name>/compare.png)")
+    a.add_argument("--fps", type=float, default=30, help="output frame rate when encoding an MP4")
+
+    a = cmd(
+        "reality",
+        "one-shot convenience: optional prep, recon, scene layer and compare; prints PROGRESS lines "
+        "for the Mac drag-and-drop launcher. Existing ingest/prep/recon/view commands are unchanged.",
+        data=True,
+    )
+    a.add_argument("name", help="run name")
+    a.add_argument("--clip", nargs="+", help="clip id(s) to prep first (otherwise the run must already exist)")
+    a.add_argument("--start", type=float, default=0, help="prep window start, seconds")
+    a.add_argument("--dur", type=float, default=20, help="prep window length, seconds")
+    a.add_argument("--fps", type=float, default=6, help="prep sample rate")
+    a.add_argument("--skip-recon", action="store_true", help="do not train; reuse an existing reconstruction")
+    a.add_argument("--skip-scene", action="store_true", help="do not build the optional scene layer")
+    a.add_argument("--compare", action="store_true", help="also write a front vs chase compare if chase frames exist")
+    a.add_argument("--no-view", action="store_true", help="do not open the replay viewer at the end")
 
     a = cmd("view", "serve the replay viewer locally and open it (works offline; vendored three.js/Spark)")
     a.add_argument("name", help="run name")
@@ -766,6 +841,125 @@ def cmd_clean(args) -> None:
         recon_args_path.write_text(json.dumps(rargs))
 
 
+def cmd_scene(args) -> None:
+    work = need_recon(args.name, "viewer/path.json")
+    opts = scene.Options(
+        road=args.road,
+        vehicles=args.vehicles,
+        lights=args.lights,
+        signs=args.signs,
+        clay=args.clay,
+        floaters=args.floaters,
+        fullmap=args.fullmap,
+        detections=args.detections,
+        half_width_m=args.half_width,
+        shoulder_m=args.shoulder,
+    )
+    scene.run(work, opts)
+    install_viewer(work / "viewer")
+
+
+def cmd_map(args) -> None:
+    works = [need_recon(n, "viewer/path.json") for n in args.name]
+    out = args.out or (works[0] / "viewer" / "fullmap.json")
+    summary = scene.stitch_maps(works, out)
+    print(
+        f"map: {summary['sections']} sections, {summary['frames']} frames, {summary['dur']:.1f}s -> {summary['path']}"
+    )
+
+
+def _render_folder(work: Path) -> Path:
+    for sub in ("render/overlay", "render/splat", "render"):
+        folder = work / sub
+        if folder.is_dir() and any(folder.glob("*.png")):
+            return folder
+    return work / "render"
+
+
+def cmd_flicker(args) -> None:
+    target = Path(args.target)
+    folder = target if target.is_dir() else _render_folder(need_prep(args.target))
+    if not folder.is_dir():
+        raise SystemExit(
+            f"no PNG folder at {folder}: pass a directory or run `otrv render {args.target} --keep-frames`"
+        )
+    from .scene import flicker
+
+    flicker.run(folder, args.pattern)
+
+
+def cmd_compare(args) -> None:
+    work = need_prep(args.name)
+    chase_dir = args.chase or _render_folder(work)
+    frames = sorted(chase_dir.glob("*.png")) if chase_dir.is_dir() else []
+    if not frames:
+        raise SystemExit(
+            f"no chase frames in {chase_dir}: run `otrv render {args.name} --keep-frames` first, "
+            "or pass --chase <folder>"
+        )
+    from .scene import compare
+
+    out = args.out or work / "compare.png"
+    compare.compare(work, frames, out, fps=args.fps)
+    print(f"compare: {out}")
+
+
+def cmd_reality(args) -> None:
+    """Thin orchestrator for the Mac launcher. Stages still exist as their own commands."""
+    steps = ["prep", "recon", "scene", "compare", "done"]
+    n = len(steps)
+
+    def progress(i: int, label: str) -> None:
+        print(f"PROGRESS {i}/{n} {label}", flush=True)
+
+    if args.clip:
+        progress(1, "prep")
+        idx = need_index(args.data)
+        doctor.preflight("prep")
+        prep.run(
+            str(idx),
+            args.clip,
+            args.name,
+            args.start,
+            args.dur,
+            args.fps,
+            1280,
+            False,
+            sky_model=False,
+            stitch=False,
+        )
+    else:
+        progress(1, "prep")
+        need_prep(args.name)
+    if args.skip_recon:
+        progress(2, "recon")
+        need_recon(args.name, "viewer/scene.ply", "viewer/path.json")
+    else:
+        progress(2, "recon")
+        cmd_recon(build_parser().parse_args(["recon", args.name]))
+    if not args.skip_scene:
+        progress(3, "scene")
+        scene.run(need_recon(args.name, "viewer/path.json"))
+        install_viewer(WORK / args.name / "viewer")
+    else:
+        progress(3, "scene")
+    if args.compare:
+        progress(4, "compare")
+        chase = _render_folder(WORK / args.name)
+        frames = sorted(chase.glob("*.png")) if chase.is_dir() else []
+        if frames:
+            from .scene import compare as compare_mod
+
+            compare_mod.compare(WORK / args.name, frames, WORK / args.name / "compare.png")
+        else:
+            print("compare: skipped (no chase PNGs; run `otrv render --keep-frames` first)")
+    else:
+        progress(4, "compare")
+    progress(5, "done")
+    if not args.no_view:
+        cmd_view(argparse.Namespace(name=args.name, port=8765))
+
+
 def cmd_view(args) -> None:
     vd = need_recon(args.name, "viewer/scene.ply", "viewer/path.json") / "viewer"
     install_viewer(vd)
@@ -910,6 +1104,16 @@ def dispatch(args) -> None:
             metres=args.metres,
             source=args.source,
         )
+    elif c == "scene":
+        cmd_scene(args)
+    elif c == "map":
+        cmd_map(args)
+    elif c == "flicker":
+        cmd_flicker(args)
+    elif c == "compare":
+        cmd_compare(args)
+    elif c == "reality":
+        cmd_reality(args)
     elif c == "view":
         cmd_view(args)
     elif c == "render":

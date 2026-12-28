@@ -8,6 +8,7 @@ work/<name>/
   pairs.txt                  rig-aware match list (same cam over time + overlapping neighbours; windows scale with fps)
   viewer/cams/<cam>.mp4      trimmed, downscaled clips for the side panel
   viewer/telemetry.json      SEI speed/GPS/steering at ~10 Hz (if the clip has it)
+  detections.json            YOLO boxes from --mask-movers (consumed by `otrv scene`)
   meta.json                  clip id, window (dur = frames actually extracted / fps), cameras
 """
 
@@ -63,6 +64,7 @@ RIG = {
     "back": (180, (0.0, 0.55, -3.0)),
 }
 MOVER_CLASSES = {0, 1, 2, 3, 5, 7}  # COCO: person, bicycle, car, motorcycle, bus, truck
+MOVER_NAMES = {0: "person", 1: "bicycle", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
 DARK_FRAC = 0.6  # a frame this much darker than the frames before and after it is part of a fade
 
 
@@ -273,7 +275,7 @@ def ego_mask(frames: list[Path], cam: str, prebuilt: Path | None = None) -> np.n
 
 
 def mover_masks(images: list[Path]):
-    """Yield (image, mask) where moving-capable objects are blacked out (needs ultralytics)."""
+    """Yield (image, mask, objects) where moving-capable objects are blacked out (needs ultralytics)."""
     try:
         from ultralytics import YOLO
     except ImportError as e:
@@ -283,23 +285,54 @@ def mover_masks(images: list[Path]):
         res = model.predict(str(img), verbose=False, retina_masks=True)[0]
         h, w = res.orig_shape
         m = np.full((h, w), 255, np.uint8)
+        objects = []
+        if res.boxes is not None:
+            xyxy = res.boxes.xyxyn.cpu().numpy()
+            classes = res.boxes.cls.cpu().numpy()
+            scores = res.boxes.conf.cpu().numpy()
+            for box, cls, score in zip(xyxy, classes, scores, strict=False):
+                if int(cls) in MOVER_CLASSES:
+                    objects.append(
+                        {
+                            "class": MOVER_NAMES[int(cls)],
+                            "box": [float(x) for x in box],
+                            "score": float(score),
+                        }
+                    )
         if res.masks is not None:
             for cls, mk in zip(res.boxes.cls.tolist(), res.masks.data.cpu().numpy(), strict=False):
                 if int(cls) in MOVER_CLASSES:
                     m[mk > 0.5] = 0
-        yield img, m
+        yield img, m, objects
 
 
 def write_masks(out: Path, cams: list[str], movers: bool, prebuilt: Path | None) -> None:
+    detections: list[dict] = []
     for cam in cams:
         frames = sorted((out / "images" / cam).glob("*.jpg"))
         base = ego_mask(frames, cam, prebuilt)
         md = out / "masks" / cam
         md.mkdir(parents=True, exist_ok=True)
-        pairs = mover_masks(frames) if movers else ((f, None) for f in frames)
-        for f, mv in pairs:
-            m = base if mv is None else np.minimum(base, mv)
-            Image.fromarray(m).save(md / f"{f.name}.png")
+        if movers:
+            pairs = mover_masks(frames)
+            for f, mv, objs in pairs:
+                m = np.minimum(base, mv)
+                Image.fromarray(m).save(md / f"{f.name}.png")
+                if objs:
+                    detections.append(
+                        {
+                            "cam": cam,
+                            "file": f.name,
+                            "i": int(f.stem) if f.stem.isdigit() else 0,
+                            "size": [int(mv.shape[1]), int(mv.shape[0])],
+                            "objects": objs,
+                        }
+                    )
+        else:
+            for f in frames:
+                Image.fromarray(base).save(md / f"{f.name}.png")
+    if detections:
+        (out / "detections.json").write_text(json.dumps({"frames": detections}))
 
 
 def write_pairs(out: Path, cams: list[str], same_k: int = 5, cross_k: int = 8, fps: float = 3.0) -> int:

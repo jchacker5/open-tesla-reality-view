@@ -193,6 +193,24 @@ def test_ego_mask_summary_checks_each_camera(tmp_path):
     assert "prebuilt for front, back" in msg and "guessed from the window for left_repeater" in msg
 
 
+def test_write_masks_persists_detections(tmp_path, monkeypatch):
+    front = tmp_path / "images" / "front"
+    front.mkdir(parents=True)
+    Image.new("RGB", (16, 16), 128).save(front / "00000.jpg")
+
+    def fake_masks(images):
+        for img in images:
+            yield img, np.full((16, 16), 255, np.uint8), [{"class": "car", "box": [0.1, 0.2, 0.4, 0.6], "score": 0.9}]
+
+    monkeypatch.setattr(prep, "mover_masks", fake_masks)
+    monkeypatch.setattr(prep, "ego_mask", lambda *a, **k: np.full((16, 16), 255, np.uint8))
+    prep.write_masks(tmp_path, ["front"], movers=True, prebuilt=None)
+    data = json.loads((tmp_path / "detections.json").read_text())
+    assert data["frames"][0]["objects"][0]["class"] == "car"
+    assert data["frames"][0]["i"] == 0
+    assert (tmp_path / "masks" / "front" / "00000.jpg.png").is_file()
+
+
 def test_mask_movers_without_ultralytics_fails_before_extracting(tmp_path, monkeypatch):
     data = tmp_path / "data"
     data.mkdir()

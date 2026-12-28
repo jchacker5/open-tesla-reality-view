@@ -272,6 +272,11 @@ export async function createLook(THREE, opts) {
     sun.position.copy(car.position).addScaledVector(sunDir, 20 * M);
     sun.target.updateMatrixWorld();
   };
+  look.setNight = (on) => {
+    sun.intensity = on ? 0.22 : 1.7;
+    fill.intensity = on ? 0.08 : 0.35;
+    scene.environmentIntensity = on ? 0.28 : 0.85;
+  };
   const clear = new THREE.Color(), rawBg = new THREE.Color();
   look.render = () => {
     if (!live) return renderLayers();

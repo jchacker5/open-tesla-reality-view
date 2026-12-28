@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Scene layer** (`otrv scene`): photographic road / shoulder mesh, tracked vehicle shells, traffic
+  lights, roadside signs, FSD-style clay overlay, sky-floater clean-up, and a per-run full-map JSON.
+  The viewer loads these when present (`features.json`). See [docs/SCENE.md](docs/SCENE.md).
+- **Viewer polish:** Splat / full / split / Difix toggle (Y), night mode (N), clay (G), cinematic
+  fly-through camera (6), glowing turn chevrons, tap-to-go on the road, Tesla-style HUD + camera strip.
+- **Full-drive map** (`otrv map`): stitch consecutive reconstructed windows into one persistent path.
+- **Flicker check** (`otrv flicker`): mean / p95 frame-to-frame MAE on a PNG sequence.
+- **Front vs chase compare** (`otrv compare`) and a one-shot `otrv reality` orchestrator (PROGRESS
+  lines for the optional Mac drag-and-drop launcher in `tools/RealityView/`).
+- `otrv clean --sky-floaters`: isolated pale hovering patches (shared with `otrv scene`).
+- `prep --mask-movers` writes `detections.json` so `otrv scene` can track vehicles without a
+  hand-authored detections file.
+
+### Fixed
+- Sign panels serialize as Python booleans (numpy bools aborted `otrv scene` on `json.dumps`).
+- Front-camera road texture samples a dense UV grid, not just the nine ribbon vertices.
+- Viewer layer (splat / clay) stays applied after the replay loop updates car/ribbon visibility.
+- Tap-to-go raycasts the mesh layer; full-map toggle draws the stitched path in this run's units.
+- Full-map stitch converts each window to metres before aligning, then writes a per-run copy.
+
+High-value algorithms (Hungarian tracking, HSV lights, colour-panel signs, corridor mesh, KDTree
+sky-floaters) were ported from the MIT `Spakeyvr/open-tesla-reality-view` `hw4-replay` branch into
+`tsplat/scene/` so they fit this repo. Full-map stitching, fly-through, flicker and clay are
+clean-room. Nothing was copied from PolyForm-licensed forks.
+
 ### Changed
 - **Viewer look:** the car now sits in the reconstruction instead of looking pasted on top. New
   `viewer/look.js`:

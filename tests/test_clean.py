@@ -65,6 +65,28 @@ def test_sky_fog_rule_is_opt_in_and_needs_pale_bright_above_eye_level():
 
 def test_dehaze_is_off_by_default():
     assert clean.Rules().dehaze is False and clean.Rules().prune is True
+    assert clean.Rules().sky_floaters is False
+
+
+def test_sky_floaters_drop_isolated_pale_hovering_splats_and_keep_poles():
+    pts = [
+        [5, -2.0, 8],  # hovering pale, isolated
+        [5.02, -2.0, 8.02],  # neighbour: compact pole-like pair would keep both if we had 3
+        [0, 0, 5],  # on the road
+        [5, -8.0, 8],  # high and far: not in the hovering band the same way
+    ]
+    ply = make_ply(pts, opacity=0.9)
+    ply.data["f_dc_0"] = ply.data["f_dc_1"] = ply.data["f_dc_2"] = 1.0
+    m = clean.masks(ply, _ego(), clean.Rules(sky_floaters=True, prune=False))["sky_floaters"]
+    assert m[0]  # isolated hovering pale
+    assert not m[2]  # road splat kept
+    # a tight cluster of pale hoverers is not isolated
+    cluster = make_ply([[5, -2, 8], [5.05, -2, 8], [5.0, -2.05, 8], [5.05, -2.05, 8]], opacity=0.9)
+    cluster.data["f_dc_0"] = cluster.data["f_dc_1"] = cluster.data["f_dc_2"] = 1.0
+    m2 = clean.masks(cluster, _ego(), clean.Rules(sky_floaters=True, prune=False, sky_floater_neighbors=3))[
+        "sky_floaters"
+    ]
+    assert not m2.any()
 
 
 def test_dehaze_keeps_road_ahead_of_the_path_and_flat_road_discs():

@@ -35,7 +35,7 @@ from . import enhance, serve
 
 ASPECT_SIZES = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 # viewer v2 contract: otrvRender.frame(t, layer, {cam}); the camera is an option of each frame call
-CAMS = ("chase", "driver", "free", "drone")
+CAMS = ("chase", "driver", "free", "drone", "fly")
 LABEL = "AI-enhanced"
 READY_TIMEOUT_S = 180
 API_TIMEOUT_S = 10  # how long the page may take to define window.otrvRender before we give up

@@ -18,6 +18,8 @@ first rule that removes it, in this order:
     sky_fog        only with --dehaze-sky, and only when the sky wasn't trained transparent: above
                    eye level, nearer than --sky-fog-m (60 m), pale (saturation < 0.15) and bright
                    (> 0.6): sky painted at a finite depth
+  sky_floaters (`otrv scene --floaters` / `otrv clean --sky-floaters`)
+    isolated pale patches hovering near the road with too few compact neighbours (keeps poles)
 
 Writes viewer/scene.ply (cleaned), viewer/scene_raw.ply (the trained splat, untouched) and
 clean.json (counts per rule), and preserves every PLY property (SH included).
@@ -32,6 +34,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from . import splats
 
@@ -53,6 +56,9 @@ class Rules:
     sky_fog_m: float = 60.0
     sky_fog_saturation: float = 0.15
     sky_fog_brightness: float = 0.6
+    sky_floaters: bool = False
+    sky_floater_radius_m: float = 0.45
+    sky_floater_neighbors: int = 3
 
 
 def masks(ply: splats.Ply, ego: splats.EgoPath, rules: Rules) -> dict[str, np.ndarray]:
@@ -82,6 +88,14 @@ def masks(ply: splats.Ply, ego: splats.EgoPath, rules: Rules) -> dict[str, np.nd
                 & (sat < rules.sky_fog_saturation)
                 & (bright > rules.sky_fog_brightness)
             )
+    if rules.sky_floaters and n:
+        out["sky_floaters"] = sky_floater_mask(
+            ply,
+            lateral,
+            height,
+            radius_m=rules.sky_floater_radius_m / ego.mpu,
+            min_neighbors=rules.sky_floater_neighbors,
+        )
     return {k: v if len(v) == n else np.zeros(n, bool) for k, v in out.items()}
 
 
@@ -93,6 +107,29 @@ def clean(ply: splats.Ply, ego: splats.EgoPath, rules: Rules) -> tuple[splats.Pl
         drop |= m
     stats = {"before": len(ply), "after": int((~drop).sum()), "removed": removed}
     return ply.subset(~drop), stats
+
+
+def sky_floater_mask(
+    ply: splats.Ply, lateral: np.ndarray, height: np.ndarray, radius_m: float, min_neighbors: int
+) -> np.ndarray:
+    """Isolated, pale, diffuse splats hovering near the road: sky painted at a finite depth.
+
+    Keeps thin vertical structure (poles, signs) that have compact neighbours, and keeps the
+    driven road itself (height near 0). Inspired by the hw4-replay daylight-floater check.
+    """
+    rgb = ply.rgb()
+    bright = rgb.max(1)
+    sat = (bright - rgb.min(1)) / np.maximum(bright, 1e-6)
+    pale = (sat < 0.18) & (bright > 0.55)
+    hovering = (height > 0.4) & (height < 12.0) & (lateral < 28.0)
+    cand = pale & hovering
+    if not cand.any():
+        return np.zeros(len(ply), bool)
+    xyz = ply.xyz()
+    tree = cKDTree(xyz)
+    counts = tree.query_ball_point(xyz, radius_m, return_length=True)
+    isolated = counts < min_neighbors + 1  # count includes the splat itself
+    return cand & isolated
 
 
 def translucent_mass(ply: splats.Ply, below: float = TRANSLUCENT) -> float:

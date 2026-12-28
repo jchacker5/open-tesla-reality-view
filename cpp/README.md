@@ -172,5 +172,11 @@ cpp/
   src/            library
   tools/          command-line tools
   python/         nanobind bindings + the otrv_native package
-  tests/          doctest unit tests (doctest is downloaded at configure time, pinned by SHA-256)
+  tests/          doctest unit tests
+  third_party/    pinned doctest header and MIT license (tests only)
 ```
+
+Test configuration works offline. The unmodified [doctest v2.4.12 header](https://github.com/doctest/doctest/blob/1da23a3e8119ec5cce4f9388e91b065e20bf06f5/doctest/doctest.h)
+and [license](https://github.com/doctest/doctest/blob/1da23a3e8119ec5cce4f9388e91b065e20bf06f5/LICENSE.txt)
+are in `third_party/doctest/`. To upgrade, review both files from the same upstream commit,
+update these links and the SHA-256 in `cmake/doctest.cmake`, then run the native tests.

@@ -1,12 +1,10 @@
-# doctest (single header, MIT), downloaded at configure time and pinned by hash.
-set(OTRV_DOCTEST_VERSION 2.4.12)
-set(OTRV_DOCTEST_DIR ${CMAKE_BINARY_DIR}/_deps/doctest)
-set(OTRV_DOCTEST_HEADER ${OTRV_DOCTEST_DIR}/doctest/doctest.h)
-if(NOT EXISTS ${OTRV_DOCTEST_HEADER})
-  file(DOWNLOAD https://raw.githubusercontent.com/doctest/doctest/v${OTRV_DOCTEST_VERSION}/doctest/doctest.h
-       ${OTRV_DOCTEST_HEADER}
-       EXPECTED_HASH SHA256=94029a7d32da24a56249658147dbd2b33ff0b9ed665295cbbaf19aafff5b0ced
-       TLS_VERIFY ON)
+# Vendored doctest (MIT). See cpp/README.md for the pinned upstream revision.
+set(OTRV_DOCTEST_DIR "${CMAKE_CURRENT_LIST_DIR}/../third_party")
+set(OTRV_DOCTEST_HEADER "${OTRV_DOCTEST_DIR}/doctest/doctest.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OTRV_DOCTEST_HEADER}")
+file(SHA256 "${OTRV_DOCTEST_HEADER}" OTRV_DOCTEST_SHA256)
+if(NOT OTRV_DOCTEST_SHA256 STREQUAL "94029a7d32da24a56249658147dbd2b33ff0b9ed665295cbbaf19aafff5b0ced")
+  message(FATAL_ERROR "Unexpected doctest SHA-256. Restore cpp/third_party/doctest/doctest.h from this checkout.")
 endif()
 add_library(doctest INTERFACE)
-target_include_directories(doctest SYSTEM INTERFACE ${OTRV_DOCTEST_DIR})
+target_include_directories(doctest SYSTEM INTERFACE "${OTRV_DOCTEST_DIR}")

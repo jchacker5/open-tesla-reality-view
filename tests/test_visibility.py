@@ -90,3 +90,27 @@ class TestVisibility(TestCase):
         self.views["front"] = replace(self.views["front"], dynamic=frozenset({"a"}))
         with self.assertRaisesRegex(ValueError, "overlapping"):
             self.score()
+
+    def test_homogeneous_overflow_cannot_fake_zero_error(self):
+        self.points["far"] = (1, 1, 2)
+        self.views["front"] = replace(self.views["front"], projection=1e308 * np.eye(3, 4), static={"far": (0, 0)})
+        with self.assertRaisesRegex(ValueError, "nonfinite projection"):
+            self.score()
+
+    def test_normalization_overflow_cannot_hide_as_missing(self):
+        self.points["near"] = (10, 1, 1e-308)
+        self.views["front"] = replace(
+            self.views["front"], projection=np.eye(3, 4), static={"a": (0, 0), "near": (1, 1)}
+        )
+        with self.assertRaisesRegex(ValueError, "nonfinite projection"):
+            self.score(coverage=0.5)
+
+    def test_conflicting_motion_labels_even_outside_frame(self):
+        # b projects beyond this crop, so counting visible artifacts alone misses it.
+        self.views["back"] = replace(self.views["back"], width=75, static={"a": (70, 60)}, dynamic=frozenset({"b"}))
+        with self.assertRaisesRegex(ValueError, "conflicting motion labels"):
+            self.score()
+
+    def test_unsupported_is_view_specific(self):
+        self.views["back"] = replace(self.views["back"], static={"a": (70, 60)}, unsupported=frozenset({"b"}))
+        assert self.score()["failures"] == []

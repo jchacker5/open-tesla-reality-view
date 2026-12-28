@@ -2057,6 +2057,7 @@ function loop(now) {
     look.refreshEnv(car.position, { hide: [ribbon] });
     car.visible = carSettled && carVisibleFrom(camera);
     ribbon.visible = false;
+    sceneApi?.update(clock, telAt(clock));
     updateKeyLight();
     drawFrame(rdt);
     return;

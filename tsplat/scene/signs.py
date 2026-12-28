@@ -50,14 +50,14 @@ def panels(rgb: np.ndarray, min_area: int = 40) -> list[dict]:
             if bw < 8 or bh < 8 or bw > 0.45 * w or bh > 0.5 * h:
                 continue
             aspect = bw / bh
-            diamond = 0.7 < aspect < 1.4 and kind == "warning"
+            diamond = bool(0.7 < aspect < 1.4 and kind == "warning")
             if not diamond and not (0.4 < aspect < 2.4):
                 continue
             found.append(
                 {
                     "kind": kind,
                     "diamond": diamond,
-                    "box": [x0 / w, y0 / h, x1 / w, y1 / h],
+                    "box": [float(x0 / w), float(y0 / h), float(x1 / w), float(y1 / h)],
                     "area": int(len(xs)),
                 }
             )

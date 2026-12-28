@@ -117,7 +117,7 @@ def lift(track: dict, path: dict) -> dict | None:
     }
 
 
-def load_detections(work: Path, explicit: Path | None) -> list[dict]:
+def load_detections(work: Path, explicit: Path | None, times: np.ndarray | None = None) -> list[dict]:
     """Read detections.json (prep --mask-movers or `otrv scene --detections`)."""
     path = explicit or work / "detections.json"
     if not path.is_file():
@@ -126,17 +126,25 @@ def load_detections(work: Path, explicit: Path | None) -> list[dict]:
     rows = data.get("frames", data if isinstance(data, list) else [])
     out = []
     for row in rows:
-        t = float(row.get("t", 0))
         cam = row.get("cam", "front")
         if cam != "front":
             continue
+        if "t" in row:
+            t = float(row["t"])
+        else:
+            stem = Path(str(row.get("file", "0"))).stem
+            i = int(row.get("i", stem if stem.isdigit() else 0))
+            if times is not None and len(times):
+                t = float(times[min(max(i, 0), len(times) - 1)])
+            else:
+                t = float(i) * 0.2
         for obj in row.get("objects", []):
             cls = obj.get("class")
             if isinstance(cls, int):
                 cls = COCO.get(cls)
             if cls not in VEHICLES:
                 continue
-            box = obj["box"]
+            box = [float(x) for x in obj["box"]]
             if max(box) > 1.5:  # pixel boxes -> normalise if image size given
                 w, h = row.get("size") or obj.get("size") or (1280, 720)
                 box = [box[0] / w, box[1] / h, box[2] / w, box[3] / h]
@@ -145,7 +153,8 @@ def load_detections(work: Path, explicit: Path | None) -> list[dict]:
 
 
 def write(work: Path, path: dict, detections: Path | None = None) -> dict:
-    dets = load_detections(work, detections)
+    t, *_ = frames(path)
+    dets = load_detections(work, detections, times=t)
     tracks = associate(dets) if dets else []
     lifted = [a for tr in tracks if (a := lift(tr, path))]
     payload = {"tracks": lifted, "source": "detections" if dets else "none"}

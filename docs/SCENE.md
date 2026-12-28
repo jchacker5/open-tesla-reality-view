@@ -17,7 +17,7 @@ Mac launcher (`tools/RealityView/`).
 | File | Source | Viewer |
 |---|---|---|
 | `viewer/road.json` + `road.png` | Path corridor coloured from the front camera (fallback: splat + painted lanes) | Photographic road / shoulder mesh |
-| `viewer/actors.json` | YOLO `detections.json` (from `prep --mask-movers`) associated with IoU + Hungarian matching | Textured vehicle box shells |
+| `viewer/actors.json` | YOLO boxes persisted as `detections.json` by `prep --mask-movers`, associated with IoU + Hungarian matching | Textured vehicle box shells |
 | `viewer/lights.json` | HSV blobs stacked as red / amber / green in the front camera | Traffic-light heads |
 | `viewer/signs.json` + `signs/*.png` | Colour panels in the front camera | Roadside sign planes |
 | `viewer/clay.json` | Lane polylines, crosswalk stripes, splat-cluster building slabs | FSD-style clay overlay (G) |
@@ -36,7 +36,7 @@ one implementation.
 | `G` / **clay** | Clay overlay: hide the splat, show lane paint, crosswalks, buildings, vehicles |
 | `6` / **fly** | Cinematic fly-through along the corridor (high, looking down-forward) |
 | Click the road | Tap-to-go: seek the car to that point |
-| **full map** | Use the stitched persistent path when `fullmap.json` exists |
+| **full map** | Draw the stitched persistent path in this run's scene units (`otrv map` on consecutive windows) |
 
 The left camera strip and telemetry HUD are the Tesla-style overlay; `C` still hides the cameras.
 

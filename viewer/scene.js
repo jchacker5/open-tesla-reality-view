@@ -36,13 +36,22 @@ export async function attachScene(THREE, opts) {
   clayRoot.name = "otrvClay";
   clayRoot.visible = false;
   scene.add(clayRoot);
+  const mapRoot = new THREE.Group();
+  mapRoot.name = "otrvFullMap";
+  mapRoot.visible = false;
+  scene.add(mapRoot);
   const chevrons = new THREE.Group();
   root.add(chevrons);
   const ray = new THREE.Raycaster();
+  ray.layers.enable(MESH_LAYER);
   const ndc = new THREE.Vector2();
+  const groundPlane = new THREE.Plane();
+  const hitPoint = new THREE.Vector3();
   const roadHit = [];
+  const mapHit = [];
   let night = false, clay = false, fullMap = false, layer = "full";
   let actors = [], lights = [], chevronMats = [];
+  let mapLine = null, mapFrames = [];
   const dayBg = scene.background?.isColor ? scene.background.clone() : new THREE.Color(DAY_BG);
 
   const [road, actorData, lightData, signData, clayData, mapData] = await Promise.all([
@@ -161,6 +170,42 @@ export async function attachScene(THREE, opts) {
     }
   }
 
+  if (mapData?.frames?.length) {
+    mapFrames = mapData.frames.map((fr) => ({ t: fr.t, p: new THREE.Vector3(...fr.p), f: new THREE.Vector3(...fr.f) }));
+    const pts = mapFrames.map((fr) => fr.p);
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    mapLine = new THREE.Line(geo, new THREE.LineBasicMaterial({
+      color: 0x5ad4ff, transparent: true, opacity: 0.9, depthTest: true,
+    }));
+    mapLine.visible = true;
+    mapRoot.add(mapLine);
+    const right = new THREE.Vector3();
+    const strip = [];
+    const hw = 1.6 * M;
+    for (const fr of mapFrames) {
+      right.crossVectors(fr.f, UP).normalize();
+      strip.push(fr.p.clone().addScaledVector(right, -hw), fr.p.clone().addScaledVector(right, hw));
+    }
+    if (strip.length >= 4) {
+      const spos = [], idx = [];
+      for (const p of strip) spos.push(p.x, p.y, p.z);
+      for (let i = 0; i < mapFrames.length - 1; i++) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        idx.push(a, c, b, b, c, d);
+      }
+      const sgeo = new THREE.BufferGeometry();
+      sgeo.setAttribute("position", new THREE.Float32BufferAttribute(spos, 3));
+      sgeo.setIndex(idx);
+      sgeo.computeVertexNormals();
+      const stripMesh = new THREE.Mesh(sgeo, new THREE.MeshStandardMaterial({
+        color: 0x3aa0c8, roughness: 0.85, transparent: true, opacity: 0.28, depthWrite: false,
+      }));
+      stripMesh.name = "otrvFullMapStrip";
+      mapRoot.add(stripMesh);
+      mapHit.push(stripMesh);
+    }
+  }
+
   // Glowing sky turn chevrons along the driven path, 8 m apart.
   {
     const step = 8;
@@ -181,8 +226,10 @@ export async function attachScene(THREE, opts) {
 
   claim(root);
   claim(clayRoot);
+  claim(mapRoot);
   look?.adoptOverlay?.(root);
   look?.adoptOverlay?.(clayRoot);
+  look?.adoptOverlay?.(mapRoot);
 
   function sample(samples, t) {
     if (!samples?.length) return null;
@@ -195,6 +242,7 @@ export async function attachScene(THREE, opts) {
     const overlays = layer !== "splat";
     root.visible = overlays && !clay;
     clayRoot.visible = overlays && clay;
+    mapRoot.visible = fullMap;
     if (car) car.visible = overlays && car.visible;
     if (ribbon) ribbon.visible = overlays && !clay;
     if (splat) splat.visible = !clay && layer !== "difix";
@@ -227,19 +275,33 @@ export async function attachScene(THREE, opts) {
     setFullMap(on) {
       fullMap = !!on;
       if (on && !mapData) toast?.("No stitched full map yet — run `otrv map` on consecutive windows");
+      applyLayer();
     },
     tap(clientX, clientY) {
-      if (!roadHit.length) return null;
       const rect = renderer.domElement.getBoundingClientRect();
       ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const hits = ray.intersectObjects(roadHit, false);
-      if (!hits.length) return null;
-      const p = hits[0].point;
-      let best = frames[0], d = Infinity;
-      for (const f of frames) {
+      const targets = fullMap ? roadHit.concat(mapHit) : roadHit;
+      const hits = targets.length ? ray.intersectObjects(targets, false) : [];
+      let p = hits[0]?.point;
+      if (!p && frames[0]) {
+        groundPlane.setFromNormalAndCoplanarPoint(UP, frames[0].p);
+        if (!ray.ray.intersectPlane(groundPlane, hitPoint)) return null;
+        p = hitPoint;
+      }
+      if (!p) return null;
+      const pool = fullMap && mapFrames.length ? mapFrames : frames;
+      let best = pool[0], d = Infinity;
+      for (const f of pool) {
         const dd = f.p.distanceToSquared(p);
         if (dd < d) { d = dd; best = f; }
+      }
+      const localEnd = frames[frames.length - 1]?.t ?? best.t;
+      const localStart = frames[0]?.t ?? 0;
+      if (best.t < localStart - 0.05 || best.t > localEnd + 0.05) {
+        const sec = mapData?.sections?.find((s) => best.t >= s.t0 && best.t <= s.t1);
+        toast?.(sec ? `full map — ${sec.name}` : "full map");
+        return null;
       }
       seek?.(best.t);
       toast?.("tap-to-go");
@@ -269,6 +331,7 @@ export async function attachScene(THREE, opts) {
         c.mesh.material.opacity = op;
         c.mesh.visible = op > 0.02;
       }
+      applyLayer();
     },
   };
   applyLayer();

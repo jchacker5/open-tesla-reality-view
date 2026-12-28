@@ -61,6 +61,7 @@ def corridor(
         "shoulderM": shoulder_m,
         "lengthM": float(s[-1]),
         "laneFrac": round(float(lane), 4),
+        "nLat": n_lat,
         "vertices": np.asarray(verts, np.float32),
         "uvs": np.asarray(uv, np.float32),
         "faces": np.asarray(faces, np.int32),
@@ -71,6 +72,28 @@ def corridor(
     }
 
 
+def uv_world(mesh: dict, nu: int, nv: int) -> np.ndarray:
+    """World positions on a dense (nv, nu) UV grid, bilinear on the corridor lattice."""
+    n_lat = int(mesh.get("nLat") or 9)
+    verts = mesh["vertices"].reshape(-1, n_lat, 3)
+    n_along = verts.shape[0]
+    iu = np.linspace(0, n_lat - 1, nu)
+    iv = np.linspace(0, n_along - 1, nv)
+    i0 = np.floor(iu).astype(int)
+    i1 = np.clip(i0 + 1, 0, n_lat - 1)
+    j0 = np.floor(iv).astype(int)
+    j1 = np.clip(j0 + 1, 0, n_along - 1)
+    fu = (iu - i0)[None, :, None]
+    fv = (iv - j0)[:, None, None]
+    v00 = verts[j0[:, None], i0[None, :]]
+    v10 = verts[j0[:, None], i1[None, :]]
+    v01 = verts[j1[:, None], i0[None, :]]
+    v11 = verts[j1[:, None], i1[None, :]]
+    a = v00 * (1 - fu) + v10 * fu
+    b = v01 * (1 - fu) + v11 * fu
+    return a * (1 - fv) + b * fv
+
+
 def _splat_texture(mesh: dict, ply: splats.Ply | None, size: tuple[int, int] = (TEX_W, 512)) -> Image.Image:
     """Nearest-splat colour on the ribbon, with a dark asphalt fallback."""
     w, h = size
@@ -79,14 +102,10 @@ def _splat_texture(mesh: dict, ply: splats.Ply | None, size: tuple[int, int] = (
         return _paint_lanes(tex, mesh["laneFrac"])
     xyz, rgb = ply.xyz(), ply.rgb()
     nn = cKDTree(xyz)
-    verts = mesh["vertices"]
-    uvs = mesh["uvs"]
-    _, idx = nn.query(verts, workers=-1)
-    px = np.clip((uvs[:, 0] * (w - 1)).astype(int), 0, w - 1)
-    py = np.clip(((1 - uvs[:, 1]) * (h - 1)).astype(int), 0, h - 1)
-    cols = np.clip(rgb[idx] * 255, 0, 255).astype(np.uint8)
-    tex[py, px] = cols
-    tex = gaussian_filter(tex.astype(np.float32), (0.6, 1.4, 0)).astype(np.uint8)
+    world = uv_world(mesh, w, h).reshape(-1, 3)
+    _, idx = nn.query(world, workers=-1)
+    cols = np.clip(rgb[idx] * 255, 0, 255).astype(np.uint8).reshape(h, w, 3)
+    tex = gaussian_filter(cols.astype(np.float32), (0.4, 0.8, 0)).astype(np.uint8)
     return _paint_lanes(tex, mesh["laneFrac"])
 
 
@@ -115,12 +134,12 @@ def project_front(work: Path, mesh: dict, size: tuple[int, int] = (TEX_W, 512)) 
     w, h = size
     acc = np.zeros((h, w, 3), np.float32)
     mass = np.zeros((h, w), np.float32)
-    t, pos, fwd, ego = frames(json.loads((work / "viewer" / "path.json").read_text()))
+    _, pos, fwd, ego = frames(json.loads((work / "viewer" / "path.json").read_text()))
     right, f = basis_at(ego, fwd)
-    verts = mesh["vertices"]
-    uvs = mesh["uvs"]
-    px = np.clip((uvs[:, 0] * (w - 1)).astype(int), 0, w - 1)
-    py = np.clip(((1 - uvs[:, 1]) * (h - 1)).astype(int), 0, h - 1)
+    world = uv_world(mesh, w, h).reshape(-1, 3)
+    py, px = np.mgrid[0:h, 0:w]
+    px = px.reshape(-1)
+    py = py.reshape(-1)
     # Pair path frames with sampled images by time order.
     n = min(len(images), len(pos))
     step = max(1, len(pos) // n)
@@ -128,7 +147,7 @@ def project_front(work: Path, mesh: dict, size: tuple[int, int] = (TEX_W, 512)) 
         fi = min(i * step, len(pos) - 1)
         im = np.asarray(Image.open(img_path).convert("RGB"), np.float32)
         ih, iw = im.shape[:2]
-        rel = verts - pos[fi]
+        rel = world - pos[fi]
         z = rel @ f[fi]
         x = rel @ right[fi]
         y = rel @ ego.up
@@ -155,8 +174,17 @@ def project_front(work: Path, mesh: dict, size: tuple[int, int] = (TEX_W, 512)) 
     if mass.max() < 1:
         return None
     rgb = np.divide(acc, mass[:, :, None], out=np.zeros_like(acc), where=mass[:, :, None] > 0)
+    mass_b = gaussian_filter(mass, (0.8, 1.2))
+    bleed = np.divide(
+        gaussian_filter(acc, (0.8, 1.2, 0)),
+        mass_b[:, :, None],
+        out=np.zeros_like(acc),
+        where=mass_b[:, :, None] > 0.05,
+    )
+    hole = mass == 0
+    rgb[hole] = bleed[hole]
     asphalt = np.array([38, 40, 44], np.float32)
-    rgb[mass == 0] = asphalt
+    rgb[mass_b < 0.05] = asphalt
     return _paint_lanes(np.clip(rgb, 0, 255).astype(np.uint8), mesh["laneFrac"])
 
 

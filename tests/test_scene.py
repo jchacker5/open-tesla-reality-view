@@ -3,10 +3,11 @@
 import json
 
 import numpy as np
+import pytest
 from PIL import Image
 from splatfix import make_ply, path_dict, write_path
 
-from tsplat.scene import Options, actors, clay, compare, flicker, fullmap, road, signals
+from tsplat.scene import Options, actors, clay, compare, flicker, fullmap, road, signals, signs
 from tsplat.scene import run as scene_run
 from tsplat.scene.geometry import frames
 
@@ -63,6 +64,22 @@ def test_fullmap_stitches_consecutive_windows(tmp_path):
     data = json.loads((tmp_path / "fullmap.json").read_text())
     assert out["sections"] == 2 and data["sections"][1]["t0"] > 0
     assert len(data["frames"]) == 10
+
+
+def test_fullmap_rescales_metres_per_unit(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    write_path(a / "viewer" / "path.json", n=5, step=1.0, mpu=1.0)
+    write_path(b / "viewer" / "path.json", n=5, step=1.0, mpu=2.0)
+    fullmap.stitch([a, b], tmp_path / "fullmap.json")
+    data_a = json.loads((a / "viewer" / "fullmap.json").read_text())
+    data_b = json.loads((b / "viewer" / "fullmap.json").read_text())
+    assert data_a["metresPerUnit"] == 1.0 and data_b["metresPerUnit"] == 2.0
+    zs_a = [f["p"][2] for f in data_a["frames"]]
+    zs_b = [f["p"][2] for f in data_b["frames"]]
+    # 4 m + 8 m of travel; first-run units keep metres, second-run units are half size
+    assert zs_a[-1] == pytest.approx(12.0, abs=0.05)
+    assert zs_b[-1] == pytest.approx(4.0, abs=0.05)
+    assert zs_b[0] == pytest.approx(-2.0, abs=0.05)
 
 
 def test_flicker_score_on_two_frames(tmp_path):
@@ -123,6 +140,49 @@ def test_cli_scene_flicker_map_reality(tmp_path, monkeypatch, capsys):
     assert (work / "viewer" / "fullmap.json").is_file()
     cli.main(["reality", "d", "--skip-recon", "--skip-scene", "--no-view"])
     assert "PROGRESS" in capsys.readouterr().out
+
+
+def test_sign_panels_json_serializable():
+    rgb = np.zeros((80, 80, 3), np.uint8)
+    rgb[20:50, 20:50] = (220, 180, 20)
+    found = signs.panels(rgb)
+    json.dumps(found)
+    assert found
+    assert type(found[0]["diamond"]) is bool
+
+
+def test_load_detections_maps_frame_index_to_path_time(tmp_path):
+    path = path_dict(n=5, step=1.0)
+    (tmp_path / "detections.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "cam": "front",
+                        "i": 2,
+                        "objects": [{"class": "car", "box": [0.4, 0.4, 0.6, 0.7], "score": 1}],
+                    }
+                ]
+            }
+        )
+    )
+    t, *_ = frames(path)
+    dets = actors.load_detections(tmp_path, None, times=t)
+    assert dets[0]["t"] == t[2]
+
+
+def test_project_front_fills_texture_columns(tmp_path):
+    work = tmp_path / "w"
+    write_path(work / "viewer" / "path.json", n=8, step=1.0)
+    front = work / "images" / "front"
+    front.mkdir(parents=True)
+    Image.new("RGB", (64, 48), (200, 20, 20)).save(front / "000.jpg")
+    mesh = road.corridor(path_dict(n=8, step=1.0))
+    im = road.project_front(work, mesh, size=(128, 32))
+    arr = np.asarray(im)
+    red = arr[:, :, 0] > 140
+    assert red.mean() > 0.12
+    assert red.any(axis=0).sum() > 20  # more than the 9 lattice columns
 
 
 def test_frames_helper_matches_path():

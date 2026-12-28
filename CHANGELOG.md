@@ -17,6 +17,15 @@ All notable changes to this project are documented here. The format follows
 - **Front vs chase compare** (`otrv compare`) and a one-shot `otrv reality` orchestrator (PROGRESS
   lines for the optional Mac drag-and-drop launcher in `tools/RealityView/`).
 - `otrv clean --sky-floaters`: isolated pale hovering patches (shared with `otrv scene`).
+- `prep --mask-movers` writes `detections.json` so `otrv scene` can track vehicles without a
+  hand-authored detections file.
+
+### Fixed
+- Sign panels serialize as Python booleans (numpy bools aborted `otrv scene` on `json.dumps`).
+- Front-camera road texture samples a dense UV grid, not just the nine ribbon vertices.
+- Viewer layer (splat / clay) stays applied after the replay loop updates car/ribbon visibility.
+- Tap-to-go raycasts the mesh layer; full-map toggle draws the stitched path in this run's units.
+- Full-map stitch converts each window to metres before aligning, then writes a per-run copy.
 
 High-value algorithms (Hungarian tracking, HSV lights, colour-panel signs, corridor mesh, KDTree
 sky-floaters) were ported from the MIT `Spakeyvr/open-tesla-reality-view` `hw4-replay` branch into

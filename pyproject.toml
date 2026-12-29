@@ -26,7 +26,7 @@ quality = ["torch>=2.3", "torchvision>=0.18", "lpips>=0.1.4", "transformers>=4.4
 # C++ core (cpp/): faster SEI decoding and the native splat renderer. Needs CMake 3.20+ and a C++20 compiler.
 native = ["otrv-native"]
 studio = [
-    "fastapi==0.168.3",
+    "fastapi==0.168.5",
     "uvicorn==0.58.0",
 ]
 
